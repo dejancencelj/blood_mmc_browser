@@ -1,0 +1,371 @@
+namespace pulse
+
+const NEW: u64 = 1
+const CLOSE: u64 = 2
+const BACK: u64 = 3
+const FORWARD: u64 = 4
+const RELOAD: u64 = 5
+const GO: u64 = 6
+const STOP: u64 = 7
+const IN: u64 = 8
+const OUT: u64 = 9
+const RESET: u64 = 10
+const PREPARE: u64 = 11
+
+fn control(page: u64, bar: u64, icon: std.ffi.CStr, hint: std.ffi.CStr, action: u64) -> u64 needs { Ui } {
+    let b = Ui.button(icon)
+    Ui.tip(b, hint)
+    Ui.pack(bar, b, 0, 0, 0)
+    listen(b, c"clicked", Ui.action_cb().raw(), action)
+    Ui.put(b, c"page", page)
+    b
+}
+
+fn address(page: u64) needs { Ui } {
+    let entry = Ui.get(page, c"entry")
+    Ui.focus(entry)
+    Ui.select(entry, 0, -1)
+}
+
+// Each tab owns its toolbar and address. Switching tabs preserves drafts,
+// history and scroll position without copying state or recreating a view.
+fn new_tab(book: u64) -> u64 needs { Ui } {
+    let page = Ui.row(1, 0)
+    let header = Ui.row(0, 6)
+    let title = Ui.label(c"New tab")
+    Ui.width(title, 17)
+    Ui.align(title, 0.0)
+    Ui.ellipsis(title, 3)
+    Ui.pack(header, title, 1, 1, 0)
+    Ui.put(page, c"title", title)
+    let close = control(page, header, c"×", c"Close tab (Ctrl+W)", CLOSE)
+    Ui.name(close, c"close")
+    let bar = Ui.row(0, 4)
+    Ui.name(bar, c"bar")
+    Ui.pack(page, bar, 0, 1, 0)
+    let back = control(page, bar, c"←", c"Back (Alt+Left)", BACK)
+    let next = control(page, bar, c"→", c"Forward (Alt+Right)", FORWARD)
+    Ui.put(page, c"back", back)
+    Ui.put(page, c"next", next)
+    Ui.enabled(back, 0)
+    Ui.enabled(next, 0)
+    let _refresh = control(page, bar, c"↻", c"Reload (Ctrl+R)", RELOAD)
+    let entry = Ui.entry()
+    Ui.hint(entry, c"Search DuckDuckGo or enter a web address")
+    Ui.put(page, c"entry", entry)
+    Ui.put(entry, c"page", page)
+    Ui.pack(bar, entry, 1, 1, 6)
+    listen(entry, c"activate", Ui.action_cb().raw(), GO)
+    listen(entry, c"changed", Ui.action_cb().raw(), PREPARE)
+    let add = control(page, bar, c"+", c"New tab (Ctrl+T)", NEW)
+    Ui.name(add, c"new")
+    let home = Ui.row(1, 12)
+    Ui.name(home, c"home")
+    let logo = Ui.label(c"∿  Pulse")
+    Ui.name(logo, c"logo")
+    Ui.pack(home, logo, 0, 0, 0)
+    Ui.pack(home, Ui.label(c"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + W   Close tab"), 0, 0, 0)
+    Ui.pack(page, home, 1, 0, 0)
+    Ui.put(page, c"home", home)
+    Ui.show(header)
+    Ui.show(page)
+    let index = Ui.append(book, page, header)
+    Ui.reorder(book, page, 1)
+    Ui.switch_to(book, index)
+    address(page)
+    page
+}
+
+// Reuse the default WebKit context and network cache.
+// Enable page caching for fast back and forward navigation.
+fn prepare(page: u64) -> u64 needs { Ui } {
+    let existing = Ui.get(page, c"view")
+    if existing != 0 { return existing }
+    let book = Ui.parent(page)
+    if Ui.get(book, c"started") == 0 {
+        Ui.sandbox(Ui.context(), 1)
+        Ui.put(book, c"started", 1)
+    }
+    let v = Ui.view()
+    Ui.cache(Ui.settings(v), 1)
+    Ui.pack(page, v, 1, 1, 0)
+    Ui.put(page, c"view", v)
+    Ui.put(page, c"zoom", 100)
+    let cb = Ui.notify_cb().raw()
+    listen(v, c"create", Ui.create_cb().raw(), 0)
+    if Ui.get(book, c"trace") != 0 { listen(v, c"load-changed", Ui.load_cb().raw(), 0) }
+    listen(v, c"notify::uri", cb, 1)
+    listen(v, c"notify::title", cb, 2)
+    listen(v, c"notify::estimated-load-progress", cb, 3)
+    listen(v, c"notify::is-loading", cb, 4)
+    v
+}
+
+@c_fn("pulse_notify")
+pub fn changed(v: u64, _spec: u64, kind: u64) needs { Ui } {
+    let page = Ui.parent(v)
+    if page == 0 || Ui.get(page, c"home") != 0 { return }
+    let entry = Ui.get(page, c"entry")
+    if kind == 2 {
+        let title = Ui.title(v)
+        if title != 0 { Ui.set_label(Ui.get(page, c"title"), title) }
+        return
+    }
+    if kind == 3 {
+        let value = Ui.estimate(v)
+        Ui.progress(entry, if value >= 1.0 { 0.0 } else { value })
+        return
+    }
+    if Ui.focused(entry) == 0 && Ui.uri(v) != 0 { Ui.set_text(entry, Ui.uri(v)) }
+    Ui.enabled(Ui.get(page, c"back"), Ui.can_back(v))
+    Ui.enabled(Ui.get(page, c"next"), Ui.can_forward(v))
+}
+
+fn destination(s: str) -> str needs { Ui, std.mem.Arena } fails { std.Malformed } {
+    let mode = classify(std.text.ascii_lower_str(s))
+    if mode == 0 { return "" }
+    if mode == 3 {
+        let encoded = Ui.escape(std.ffi.CStr.from_str(s)?, 0, 0)
+        defer Ui.free(encoded.as_ptr())
+        let query = encoded.to_str()?
+        return "https://duckduckgo.com/?q=$query"
+    }
+    let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
+    let parsed = Ui.parse(std.ffi.CStr.from_str(url)?, 0, 0)
+    if parsed == 0 { return "" }
+    defer Ui.release(parsed)
+    if Ui.host(parsed) == 0 || Ui.length(Ui.host(parsed)) == 0 || Ui.userinfo(parsed) != 0 { return "" }
+    url
+}
+
+fn navigate(page: u64, input: str) needs { Ui, std.mem.Arena } fails { std.Malformed } {
+    let entry = Ui.get(page, c"entry")
+    let url = destination(input.trim())?
+    if url.is_empty() {
+        Ui.set_label(Ui.get(page, c"title"), c"Invalid address".as_ptr())
+        address(page)
+        return
+    }
+    let target = std.ffi.CStr.from_str(url)?
+    if Ui.get(Ui.parent(page), c"trace") != 0 { Ui.put(page, c"start", Ui.time()) }
+    let v = prepare(page)
+    let home = Ui.get(page, c"home")
+    if home != 0 {
+        Ui.destroy(home)
+        Ui.put(page, c"home", 0)
+        Ui.show(v)
+    }
+    Ui.set_text(entry, target.as_ptr())
+    Ui.focus(v)
+    Ui.load(v, target)
+}
+
+fn perform(page: u64, op: u64) needs { Ui } {
+    let book = Ui.parent(page)
+    if op == NEW {
+        let _page = new_tab(book)
+        return
+    }
+    if op == CLOSE {
+        if Ui.count(book) == 1 { Ui.destroy(Ui.top(book)) }
+        else { Ui.destroy(page) }
+        return
+    }
+    if op == PREPARE {
+        // Allow the first character to paint before starting WebKit.
+        if Ui.get(page, c"view") == 0 && Ui.get(page, c"pending") == 0 {
+            Ui.put(page, c"pending", 1)
+            let _id = Ui.delay(32, Ui.prepare_cb().raw(), Ui.retain(page))
+        }
+        return
+    }
+    if op == GO {
+        provide { std.mem.Arena } {
+            try { navigate(page, Ui.text(Ui.get(page, c"entry")).to_str()?)? }
+            catch { std.Malformed { .. } => address(page) }
+        }
+        return
+    }
+    let v = Ui.get(page, c"view")
+    if v == 0 || Ui.get(page, c"home") != 0 { return }
+    Ui.focus(v)
+    if op == BACK { Ui.back(v) }
+    if op == FORWARD { Ui.forward(v) }
+    if op == RELOAD { Ui.reload(v) }
+    if op == STOP {
+        Ui.stop(v)
+        if Ui.uri(v) != 0 { Ui.set_text(Ui.get(page, c"entry"), Ui.uri(v)) }
+    }
+    if op == IN || op == OUT || op == RESET {
+        let delta: i32 = if op == IN { 10 } else if op == OUT { -10 } else { 0 }
+        let level = zoom(Ui.get(page, c"zoom").to_u32().to_i32(), delta)
+        Ui.put(page, c"zoom", level.to_u32().to_u64())
+        Ui.zoom_to(v, level.to_f64() / 100.0)
+    }
+}
+
+@c_fn("pulse_action")
+pub fn click(widget: u64, op: u64) needs { Ui } {
+    perform(Ui.get(widget, c"page"), op)
+}
+
+@c_fn("pulse_quit")
+pub fn end_window(_w: u64, _data: u64) needs { Ui } { Ui.quit() }
+
+@c_fn("pulse_key")
+pub fn shortcut(_w: u64, event: u64, book: u64) -> i32 needs { Ui } {
+    let k = 0u32
+    let mods = 0u32
+    if Ui.key(event, mut k) == 0 || Ui.modifiers(event, mut mods) == 0 { return 0 }
+    let i = Ui.current(book)
+    if i < 0 { return 0 }
+    let page = Ui.nth(book, i)
+    if (mods & 4) != 0 {
+        if k == 108 { address(page) }
+        else if k == 116 { perform(page, NEW) }
+        else if k == 119 { perform(page, CLOSE) }
+        else if k == 114 { perform(page, RELOAD) }
+        else if k == 43 || k == 61 { perform(page, IN) }
+        else if k == 45 { perform(page, OUT) }
+        else if k == 48 { perform(page, RESET) }
+        else if k == 65289 || k == 65056 {
+            let step: i32 = if (mods & 1) != 0 { -1 } else { 1 }
+            Ui.switch_to(book, cycle(i, Ui.count(book), step))
+        } else { return 0 }
+    } else if (mods & 8) != 0 && k == 65361 { perform(page, BACK) }
+    else if (mods & 8) != 0 && k == 65363 { perform(page, FORWARD) }
+    else if k == 65307 { perform(page, STOP) }
+    else if k == 65474 { perform(page, RELOAD) }
+    else { return 0 }
+    1
+}
+
+fn theme() needs { Ui, std.mem.Arena } fails { std.Malformed } {
+    let rules = r#"
+    notebook, notebook > stack { background:#15171e; border:0; color:#f5f6fa; }
+    notebook > header { background:#101117; border:0; padding:5px 8px 0; }
+    notebook > header tab { padding:4px 8px 4px 14px; color:#9da6ba; border-radius:9px 9px 0 0; }
+    notebook > header tab:checked { color:#fff; background:#242730; box-shadow:inset 0 2px #ff536a; }
+    #bar { background:#242730; padding:9px 12px; }
+    #bar button, #close { border:0; box-shadow:none; text-shadow:none; background:none; color:#f6f7fa; font-size:19px; padding:2px 6px; border-radius:8px; }
+    #bar button:hover, #close:hover { background:#424754; }
+    #bar button:disabled { color:#737a8b; }
+    #bar #new { color:#ff7587; font-weight:bold; }
+    #close { font-size:16px; }
+    #bar entry { background:#14161c; color:#f7f8fc; border:1px solid #373b46; box-shadow:none; border-radius:18px; padding:2px 16px; caret-color:#ff657c; }
+    #bar entry:focus { border-color:#ff657c; }
+    #bar entry progress { background:#ff657c; }
+    #home { color:#aab1c2; }
+    #logo { font-size:46px; font-weight:bold; color:#ff6078; }
+    "#
+    let provider = Ui.css()
+    let _ok = Ui.style(provider, std.ffi.CStr.from_str(rules)?, -1, 0)
+    Ui.install(Ui.screen(), provider, 600)
+    Ui.unref(provider)
+}
+
+pub fn main() {
+    provide { Ui } {
+        let start = Ui.time()
+        Ui.init(0, 0)
+        provide { std.mem.Arena } {
+            try { theme()? } catch { std.Malformed { .. } => { let _rc = Ui.output(c"Theme unavailable") } }
+        }
+        let window = Ui.window(0)
+        Ui.size(window, 1160, 780)
+        Ui.caption(window, c"Pulse")
+        let book = Ui.notebook()
+        Ui.scrollable(book, 1)
+        Ui.add(window, book)
+        if Ui.environment(c"PULSE_TIMINGS") != 0 {
+            Ui.put(book, c"trace", 1)
+            let id = Ui.connect(window, c"draw", Ui.draw_cb().raw(), start, 0, 1)
+            Ui.put(window, c"draw-id", id)
+        }
+        listen(window, c"destroy", Ui.quit_cb().raw(), 0)
+        listen(window, c"key-press-event", Ui.key_cb().raw(), book)
+        let page = new_tab(book)
+        Ui.show(window)
+        address(page)
+        Ui.run()
+    }
+}
+
+// Do not grant the originating page a handle to another tab. Open only
+// user-initiated HTTP(S) links and leave automated popups blocked.
+@c_fn("pulse_create")
+pub fn open_link(v: u64, action: u64, _data: u64) -> u64 needs { Ui } {
+    if Ui.gesture(action) == 0 { return 0 }
+    provide { std.mem.Arena } {
+        try {
+            let uri = Ui.requested(Ui.request(action)).to_str()?
+            if uri.starts_with("https://") || uri.starts_with("http://") {
+                let page = new_tab(Ui.parent(Ui.parent(v)))
+                navigate(page, uri)?
+            }
+        } catch { std.Malformed { .. } => { return 0 } }
+    }
+    0
+}
+
+fn report(kind: str, start: u64) needs { Ui } {
+    let micros = Ui.time() - start
+    provide { std.mem.Arena } {
+        try {
+            let line = std.ffi.CStr.from_str("$kind ${micros} us")?
+            let _ok = Ui.output(line)
+            let _sent = Ui.flush(0)
+        } catch { std.Malformed { .. } => { return } }
+    }
+}
+
+@c_fn("pulse_draw")
+pub fn first_draw(window: u64, _context: u64, start: u64) -> i32 needs { Ui } {
+    report("main to first GTK draw", start)
+    Ui.disconnect(window, Ui.get(window, c"draw-id"))
+    0
+}
+
+@c_fn("pulse_load")
+pub fn load_event(v: u64, event: i32, _data: u64) needs { Ui } {
+    let page = Ui.parent(v)
+    if page == 0 || Ui.get(page, c"home") != 0 { return }
+    let start = Ui.get(page, c"start")
+    if event == 0 && start == 0 { Ui.put(page, c"start", Ui.time()) }
+    if event == 3 && start != 0 {
+        report("navigation to load-finished", start)
+        Ui.put(page, c"start", 0)
+    }
+}
+
+@c_fn("pulse_prepare")
+pub fn warm_view(page: u64) -> i32 needs { Ui } {
+    defer Ui.unref(page)
+    let book = Ui.parent(page)
+    // The tab may have closed or handled an immediate paste-and-go.
+    if book == 0 || Ui.get(page, c"view") != 0 { return 0 }
+    Ui.put(page, c"pending", 0)
+    if Ui.text(Ui.get(page, c"entry")).len() == 0 { return 0 }
+    let start = Ui.time()
+    let v = prepare(page)
+    // A zero-byte evaluation starts the web process without a URL,
+    // a history entry or any access to the user's text.
+    Ui.warm(v, c"", 0, 0, 0, 0, 0, 0)
+    if Ui.get(book, c"trace") != 0 { report("prepare view", start) }
+    0
+}
+
+test "parse destinations and encode search terms" {
+    provide { Ui } {
+        provide { std.mem.Arena } {
+            assert destination("HTTPS://example.org/Mixed")? == "HTTPS://example.org/Mixed"
+            assert destination("localhost:8787/test")? == "http://localhost:8787/test"
+            assert destination("example.org")? == "https://example.org"
+            assert destination("a + b&c")? == "https://duckduckgo.com/?q=a%20%2B%20b%26c"
+            assert destination("https://user:pass@example.org")? == ""
+            assert destination("https:///path")? == ""
+            assert destination("file:///etc/passwd")? == ""
+            assert destination("javascript:alert(1)")? == ""
+        }
+    }
+}

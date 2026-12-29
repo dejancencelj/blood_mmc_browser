@@ -1,0 +1,17 @@
+Package {
+    name: "pulse"
+    version: "0.3.0"
+    entry: "pulse.main"
+    ffi: Ffi {
+        symbols: ["pulse_*"]
+        windows: Link {
+            lib_dirs: ["lib"]
+            libs: [
+                "nativepulse", "WebView2LoaderStatic", "libvcruntime",
+                "user32", "gdi32", "gdiplus", "dwmapi", "comctl32", "ole32",
+                "shell32", "shlwapi", "advapi32", "version", "oleaut32"
+            ]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

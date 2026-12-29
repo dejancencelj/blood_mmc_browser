@@ -1,0 +1,108 @@
+namespace pulse
+
+// Linux LP64. Opaque native handles are pointer-sized, with 0 for NULL.
+// GTK owns the widget tree. All signal handlers run on GTK's main thread.
+extern service Ui {
+    fn init(a: u64, b: u64) = "gtk_init"
+    fn run() = "gtk_main"
+    fn quit() = "gtk_main_quit"
+    fn window(kind: i32) -> u64 = "gtk_window_new"
+    fn size(w: u64, width: i32, height: i32) = "gtk_window_set_default_size"
+    fn caption(w: u64, title: std.ffi.CStr) = "gtk_window_set_title"
+    fn show(w: u64) = "gtk_widget_show_all"
+    fn destroy(w: u64) = "gtk_widget_destroy"
+    fn top(w: u64) -> u64 = "gtk_widget_get_toplevel"
+    fn parent(w: u64) -> u64 = "gtk_widget_get_parent"
+    fn focus(w: u64) = "gtk_widget_grab_focus"
+    fn focused(w: u64) -> i32 = "gtk_widget_is_focus"
+    fn select(w: u64, start: i32, end: i32) = "gtk_editable_select_region"
+    fn enabled(w: u64, active: i32) = "gtk_widget_set_sensitive"
+    fn name(w: u64, name: std.ffi.CStr) = "gtk_widget_set_name"
+    fn tip(w: u64, text: std.ffi.CStr) = "gtk_widget_set_tooltip_text"
+    fn add(w: u64, child: u64) = "gtk_container_add"
+    fn row(axis: i32, gap: i32) -> u64 = "gtk_box_new"
+    fn pack(w: u64, child: u64, expand: i32, fill: i32, padding: u32) = "gtk_box_pack_start"
+    fn button(label: std.ffi.CStr) -> u64 = "gtk_button_new_with_label"
+    fn label(text: std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn set_label(w: u64, text: u64) = "gtk_label_set_text"
+    fn ellipsis(w: u64, mode: i32) = "gtk_label_set_ellipsize"
+    fn width(w: u64, n: i32) = "gtk_label_set_width_chars"
+    fn align(w: u64, x: f32) = "gtk_label_set_xalign"
+    fn entry() -> u64 = "gtk_entry_new"
+    fn hint(w: u64, text: std.ffi.CStr) = "gtk_entry_set_placeholder_text"
+    fn text(w: u64) -> std.ffi.CStr = "gtk_entry_get_text"
+    fn set_text(w: u64, text: u64) = "gtk_entry_set_text"
+    fn progress(w: u64, value: f64) = "gtk_entry_set_progress_fraction"
+    fn notebook() -> u64 = "gtk_notebook_new"
+    fn scrollable(w: u64, on: i32) = "gtk_notebook_set_scrollable"
+    fn append(w: u64, child: u64, header: u64) -> i32 = "gtk_notebook_append_page"
+    fn reorder(w: u64, child: u64, on: i32) = "gtk_notebook_set_tab_reorderable"
+    fn count(w: u64) -> i32 = "gtk_notebook_get_n_pages"
+    fn current(w: u64) -> i32 = "gtk_notebook_get_current_page"
+    fn nth(w: u64, i: i32) -> u64 = "gtk_notebook_get_nth_page"
+    fn switch_to(w: u64, i: i32) = "gtk_notebook_set_current_page"
+    fn css() -> u64 = "gtk_css_provider_new"
+    fn style(provider: u64, text: std.ffi.CStr, len: i64, err: u64) -> i32 = "gtk_css_provider_load_from_data"
+    fn screen() -> u64 = "gdk_screen_get_default"
+    fn install(screen: u64, provider: u64, priority: u32) = "gtk_style_context_add_provider_for_screen"
+    fn key(event: u64, mut value: u32) -> i32 = "gdk_event_get_keyval"
+    fn modifiers(event: u64, mut value: u32) -> i32 = "gdk_event_get_state"
+    fn put(w: u64, key: std.ffi.CStr, value: u64) = "g_object_set_data"
+    fn get(w: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn retain(obj: u64) -> u64 = "g_object_ref"
+    fn delay(ms: u32, cb: u64, obj: u64) -> u32 = "g_timeout_add"
+    @c_symbol("pulse_prepare")
+    fn prepare_cb() -> std.ffi.CFn<fn(u64) -> i32>
+    fn unref(obj: u64) = "g_object_unref"
+    fn disconnect(w: u64, id: u64) = "g_signal_handler_disconnect"
+    fn connect(obj: u64, name: std.ffi.CStr, cb: u64, data: u64, cleanup: u64, flags: i32) -> u64 = "g_signal_connect_data"
+    fn escape(text: std.ffi.CStr, allowed: u64, utf8: i32) -> std.ffi.CStr = "g_uri_escape_string"
+    fn free(addr: u64) = "g_free"
+    fn parse(text: std.ffi.CStr, flags: i32, err: u64) -> u64 = "g_uri_parse"
+    fn host(uri: u64) -> u64 = "g_uri_get_host"
+    fn userinfo(uri: u64) -> u64 = "g_uri_get_userinfo"
+    fn release(uri: u64) = "g_uri_unref"
+    fn context() -> u64 = "webkit_web_context_get_default"
+    fn sandbox(ctx: u64, enabled: i32) = "webkit_web_context_set_sandbox_enabled"
+    fn gesture(action: u64) -> i32 = "webkit_navigation_action_is_user_gesture"
+    fn request(action: u64) -> u64 = "webkit_navigation_action_get_request"
+    fn requested(req: u64) -> std.ffi.CStr = "webkit_uri_request_get_uri"
+    fn time() -> u64 = "g_get_monotonic_time"
+    fn environment(key: std.ffi.CStr) -> u64 = "g_getenv"
+    fn output(line: std.ffi.CStr) -> i32 = "puts"
+    fn flush(file: u64) -> i32 = "fflush"
+    fn length(text: u64) -> u64 = "strlen"
+    @c_symbol("pulse_draw")
+    fn draw_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("pulse_create")
+    fn create_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>
+    @c_symbol("pulse_load")
+    fn load_cb() -> std.ffi.CFn<fn(u64, i32, u64) -> ()>
+    fn warm(v: u64, empty: std.ffi.CStr, len: i64, world: u64, source: u64, cancel: u64, callback: u64, data: u64) = "webkit_web_view_evaluate_javascript"
+    fn view() -> u64 = "webkit_web_view_new"
+    fn load(v: u64, uri: std.ffi.CStr) = "webkit_web_view_load_uri"
+    fn uri(v: u64) -> u64 = "webkit_web_view_get_uri"
+    fn title(v: u64) -> u64 = "webkit_web_view_get_title"
+    fn estimate(v: u64) -> f64 = "webkit_web_view_get_estimated_load_progress"
+    fn can_back(v: u64) -> i32 = "webkit_web_view_can_go_back"
+    fn can_forward(v: u64) -> i32 = "webkit_web_view_can_go_forward"
+    fn back(v: u64) = "webkit_web_view_go_back"
+    fn forward(v: u64) = "webkit_web_view_go_forward"
+    fn reload(v: u64) = "webkit_web_view_reload"
+    fn stop(v: u64) = "webkit_web_view_stop_loading"
+    fn zoom_to(v: u64, value: f64) = "webkit_web_view_set_zoom_level"
+    fn settings(v: u64) -> u64 = "webkit_web_view_get_settings"
+    fn cache(settings: u64, enabled: i32) = "webkit_settings_set_enable_page_cache"
+    @c_symbol("pulse_quit")
+    fn quit_cb() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("pulse_action")
+    fn action_cb() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("pulse_notify")
+    fn notify_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("pulse_key")
+    fn key_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+}
+
+fn listen(w: u64, event: std.ffi.CStr, handler: u64, data: u64) needs { Ui } {
+    let _id = Ui.connect(w, event, handler, data, 0, 0)
+}

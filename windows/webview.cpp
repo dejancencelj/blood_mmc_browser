@@ -1,0 +1,286 @@
+#include "pulse.h"
+#include <cmath>
+
+std::string utf8(const wstring& text) {
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+                                  (int)text.size(), nullptr, 0, nullptr, nullptr);
+    std::string bytes(size, '\0');
+    if (size) WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+                                  (int)text.size(), bytes.data(), size, nullptr, nullptr);
+    return bytes;
+}
+
+extern "C" void pulse_load(Browser* browser, const char* url) {
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, nullptr, 0);
+    if (!size) return;
+    wstring text(size, 0);
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, text.data(), size);
+    text.pop_back();
+    browser->navigate(text);
+}
+
+void timing(const char* label, Clock::time_point start) {
+    if (!GetEnvironmentVariableW(L"PULSE_TIMINGS", nullptr, 0)) return;
+    auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+    auto line = std::string(label) + " " + std::to_string(us) + " us\r\n";
+    OutputDebugStringA(line.c_str());
+    DWORD written;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line.data(), (DWORD)line.size(), &written, nullptr);
+}
+
+// Each getter returns memory owned by the caller, even for an empty string.
+template<class Getter>
+static wstring readString(Getter get) {
+    LPWSTR value = nullptr;
+    get(&value);
+    wstring result = value ? value : L"";
+    CoTaskMemFree(value);
+    return result;
+}
+
+void Browser::update(Page tab) {
+    if (active == tab) {
+        wstring caption = tab->title + L" – Pulse";
+        SetWindowTextW(window, caption.c_str());
+        if (!tab->draft) showAddress();
+    }
+    redraw();
+}
+
+void Browser::fail(Page tab, const wchar_t* message) {
+    tab->error = message;
+    tab->loading = tab->preparing = false;
+    tab->started = {};
+    tab->pending.clear();
+    tab->home = true;
+    if (tab->controller) tab->controller->put_IsVisible(FALSE);
+    update(tab);
+}
+
+void Browser::navigate(const wstring& url) {
+    KillTimer(window, WarmTimer);
+    active->started = Clock::now();
+    active->pending = active->address = url;
+    active->draft = false;
+    active->loading = true;
+    active->error.clear();
+    update(active);
+    SetFocus(window);
+    prepare(active);
+}
+
+void Browser::loadPending(Page tab) {
+    if (tab->pending.empty()) return; // Warm controller, no address submitted.
+    auto url = std::move(tab->pending);
+    tab->pending.clear();
+    tab->home = false;
+    tab->controller->put_IsVisible(active == tab);
+    if (FAILED(tab->view->Navigate(url.c_str()))) {
+        fail(tab, L"Cannot open this address.");
+        return;
+    }
+    if (active == tab && GetFocus() != edit)
+        tab->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+}
+
+// One browser environment per process. A burst of submissions during startup
+// only navigates to the most recently submitted URL for each surviving tab.
+void Browser::prepare(Page tab) {
+    if (tab->view) { loadPending(tab); return; }
+    if (tab->preparing) return;
+    tab->preparing = true;
+    if (environment) { attach(tab); return; }
+    if (creating) return;
+    creating = true;
+    auto ready = [this](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+        creating = false;
+        if (!window) return S_OK;
+        if (SUCCEEDED(result)) environment = env;
+        for (auto& page : tabs) {
+            if (!page->preparing) continue;
+            if (environment) attach(page);
+            else fail(page, L"Install Microsoft Edge WebView2 Runtime and restart Pulse.");
+        }
+        return S_OK;
+    };
+    HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, profile.c_str(), nullptr,
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(ready).Get());
+    if (FAILED(hr)) ready(hr, nullptr);
+}
+
+void Browser::attach(Page page) {
+    auto ready = [this, weak = std::weak_ptr<Tab>(page), began = Clock::now()]
+                 (HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+        auto tab = weak.lock();
+        if (!tab || !window) {
+            if (controller) controller->Close();
+            return S_OK;
+        }
+        tab->preparing = false;
+        if (FAILED(result) || !controller || FAILED(controller->get_CoreWebView2(&tab->view))) {
+            if (controller) controller->Close();
+            fail(tab, L"Could not start WebView2. Check the runtime and profile directory.");
+            return S_OK;
+        }
+        tab->controller = controller;
+        controller->put_IsVisible(FALSE);
+        events(tab);
+        layout();
+        timing("prepare controller", began);
+        loadPending(tab);
+        return S_OK;
+    };
+    HRESULT hr = environment->CreateCoreWebView2Controller(window,
+        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(ready).Get());
+    if (FAILED(hr)) ready(hr, nullptr);
+}
+
+void Browser::events(Page page) {
+    // WebView2 holds these callbacks until Close(). Keep only weak references
+    // so closing a tab also releases the controller and all its event handlers.
+    std::weak_ptr<Tab> weak = page;
+    auto view = page->view.Get();
+    EventRegistrationToken token{};
+    installAdBlock(page);
+    view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+        [this, weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+            auto tab = weak.lock();
+            if (!tab) return S_OK;
+            auto url = readString([&](LPWSTR* s) { return args->get_Uri(s); });
+            if (!pulse_allowed(utf8(url).c_str())) {
+                args->put_Cancel(TRUE);
+                return S_OK;
+            }
+            args->get_NavigationId(&tab->navigationId);
+            setAdSite(tab, url);
+            tab->blocked = 0;
+            if (!tab->draft) tab->address = url;
+            if (!tab->loading) tab->started = Clock::now();
+            tab->loading = true;
+            update(tab);
+            return S_OK;
+        }).Get(), &token);
+    view->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>(
+        [this, weak](ICoreWebView2* v, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
+            if (auto tab = weak.lock()) {
+                if (!tab->draft) tab->address = readString([&](LPWSTR* s) { return v->get_Source(s); });
+                update(tab);
+            }
+            return S_OK;
+        }).Get(), &token);
+    view->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>(
+        [this, weak](ICoreWebView2* v, IUnknown*) -> HRESULT {
+            if (auto tab = weak.lock()) {
+                BOOL back = FALSE, forward = FALSE;
+                v->get_CanGoBack(&back);
+                v->get_CanGoForward(&forward);
+                tab->back = back != FALSE;
+                tab->forward = forward != FALSE;
+                redraw();
+            }
+            return S_OK;
+        }).Get(), &token);
+    view->add_DocumentTitleChanged(Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
+        [this, weak](ICoreWebView2* v, IUnknown*) -> HRESULT {
+            if (auto tab = weak.lock()) {
+                auto title = readString([&](LPWSTR* s) { return v->get_DocumentTitle(s); });
+                tab->title = title.empty() ? L"Pulse" : title;
+                update(tab);
+            }
+            return S_OK;
+        }).Get(), &token);
+    view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+        [this, weak](ICoreWebView2* v, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+            if (auto tab = weak.lock()) {
+                // A cancelled load can finish after the next site has started.
+                UINT64 completed = 0;
+                args->get_NavigationId(&completed);
+                if (completed != tab->navigationId) return S_OK;
+                if (tab->started != Clock::time_point{}) timing("navigation to load-finished", tab->started);
+                tab->started = {};
+                tab->loading = false;
+                auto url = readString([&](LPWSTR* s) { return v->get_Source(s); });
+                if (!tab->draft) tab->address = url;
+                if (!url.empty()) setAdSite(tab, url);
+                update(tab);
+            }
+            return S_OK;
+        }).Get(), &token);
+    view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+        [this, weak](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+            args->put_Handled(TRUE);
+            BOOL gesture = FALSE;
+            args->get_IsUserInitiated(&gesture);
+            if (!gesture || weak.expired()) return S_OK;
+            auto url = readString([&](LPWSTR* s) { return args->get_Uri(s); });
+            if (pulse_allowed(utf8(url).c_str())) {
+                popups.push_back(url);
+                PostMessageW(window, OpenPopup, 0, 0);
+            }
+            return S_OK;
+        }).Get(), &token);
+    page->controller->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+        [this, weak](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) -> HRESULT {
+            COREWEBVIEW2_KEY_EVENT_KIND kind{};
+            UINT key = 0;
+            args->get_KeyEventKind(&kind);
+            args->get_VirtualKey(&key);
+            if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN &&
+                kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) return S_OK;
+            Action op = shortcut(key);
+            if (op != None && weak.lock() == active) {
+                args->put_Handled(TRUE);
+                // WebView2 does not permit synchronous browser calls here.
+                PostMessageW(window, RunAction, op, 0);
+            }
+            return S_OK;
+        }).Get(), &token);
+}
+
+void Browser::action(Action op) {
+    if (!active) return;
+    switch (op) {
+    case Address: selectAddress(); return;
+    case NewTab: add(); return;
+    case CloseTab: close(active); return;
+    case ToggleAds: toggleAds(); return;
+    case Next: case Previous:
+        activate(tabs[pulse_cycle(index(active), count(), op == Next ? 1 : -1)]);
+        return;
+    case Submit:
+        if (!pulse_submit(this, utf8(active->address).c_str())) {
+            active->error = L"Invalid address";
+            selectAddress();
+            redraw();
+        }
+        return;
+    default: break;
+    }
+    auto view = active->view.Get();
+    if (op == Stop) {
+        active->pending.clear();
+        active->loading = false;
+        active->error.clear();
+        if (view && !active->home) {
+            view->Stop();
+            active->address = readString([&](LPWSTR* s) { return view->get_Source(s); });
+            active->draft = false;
+        }
+        update(active);
+    }
+    if (!view || active->home) return;
+    switch (op) {
+    case Back: if (active->back) view->GoBack(); break;
+    case Forward: if (active->forward) view->GoForward(); break;
+    case Reload: view->Reload(); break;
+    case ZoomIn: case ZoomOut: case ResetZoom: {
+        double factor = 1;
+        active->controller->get_ZoomFactor(&factor);
+        int delta = op == ZoomIn ? 10 : op == ZoomOut ? -10 : 0;
+        active->controller->put_ZoomFactor(pulse_zoom((int)std::round(factor*100), delta) / 100.0);
+        break;
+    }
+    default: break;
+    }
+    active->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+}

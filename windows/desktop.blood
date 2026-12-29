@@ -1,0 +1,91 @@
+namespace pulse
+
+// main.blood from the original Pulse package supplies classify, cycle and zoom.
+// Win32 owns the window and the WebView2 controllers on the calling thread.
+extern service Ui {
+    fn run() = "pulse_run"
+    fn load(window: u64, url: std.ffi.CStr) = "pulse_load"
+}
+
+pub fn main() {
+    provide { Ui } { Ui.run() }
+}
+
+@c_fn("pulse_cycle")
+pub fn switch_tab(current: i32, count: i32, step: i32) -> i32 {
+    cycle(current, count, step)
+}
+
+@c_fn("pulse_zoom")
+pub fn change_zoom(level: i32, delta: i32) -> i32 {
+    zoom(level, delta)
+}
+
+// Keep the original URL (including case and escapes) for WebView2. Check
+// the raw authority too, before a URL parser can normalize it.
+fn web_url(url: str) -> bool {
+    let parts = std.text.splitn(url, "://", 2)
+    if parts.len() != 2 { return false }
+    let scheme = std.text.ascii_lower_str(parts[0])
+    if scheme != "https" && scheme != "http" { return false }
+    let host = std.text.splitn(std.text.splitn(std.text.splitn(parts[1], "/", 2)[0], "?", 2)[0], "#", 2)[0]
+    if host.is_empty() || host.contains("@") || host.contains(" ") || host.contains("\\") { return false }
+    try {
+        let parsed = std.url.parse(url)?
+        return parsed.username().is_empty() && parsed.password().is_empty()
+    } catch { std.Malformed { .. } => { return false } }
+}
+
+fn destination(s: str) -> str {
+    let mode = classify(std.text.ascii_lower_str(s))
+    if mode == 0 { return "" }
+    if mode == 3 {
+        let query = "https://duckduckgo.com/?q="
+        std.url.encode_component(mut query, s)
+        return query
+    }
+    let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
+    if !web_url(url) { return "" }
+    url
+}
+
+@c_fn("pulse_submit")
+pub fn submit(window: u64, input: std.ffi.CStr) -> i32 needs { Ui } {
+    provide { std.mem.Arena } {
+        try {
+            let url = destination(input.to_str()?.trim())
+            if url.is_empty() { return 0 }
+            Ui.load(window, std.ffi.CStr.from_str(url)?)
+            return 1
+        } catch { std.Malformed { .. } => { return 0 } }
+    }
+}
+
+@c_fn("pulse_allowed")
+pub fn allowed(input: std.ffi.CStr) -> i32 {
+    try {
+        if web_url(input.to_str()?) { return 1 }
+    } catch { std.Malformed { .. } => { return 0 } }
+    0
+}
+
+test "parse destinations and encode search terms" {
+    assert destination("HTTPS://example.org/Mixed") == "HTTPS://example.org/Mixed"
+    assert destination("localhost:8787/test") == "http://localhost:8787/test"
+    assert destination("example.org") == "https://example.org"
+    assert destination("a + b&c") == "https://duckduckgo.com/?q=a%20%2B%20b%26c"
+    assert destination("https://user:pass@example.org") == ""
+    assert destination("https:///path") == ""
+    assert destination("file:///etc/passwd") == ""
+    assert destination("javascript:alert(1)") == ""
+}
+
+test "unicode search, local paths and invalid authorities" {
+    assert destination("č ž") == "https://duckduckgo.com/?q=%C4%8D%20%C5%BE"
+    assert destination("127.0.0.1:8000/a?b=@") == "http://127.0.0.1:8000/a?b=@"
+    assert destination("http://@example.org") == ""
+    assert destination("http://:80/") == ""
+    assert destination("https://example.org:99999") == ""
+    assert destination("https://") == ""
+    assert destination("") == ""
+}

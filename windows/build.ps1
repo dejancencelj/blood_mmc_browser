@@ -1,0 +1,112 @@
+#requires -Version 7.0
+# Run with pwsh -File windows/build.ps1 [-Smoke]. No system-wide installation.
+# Requires Visual Studio C++ Build Tools, a Windows SDK and 7-Zip (for LLVM).
+param([switch]$Smoke)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$build = Join-Path $root 'build'
+$project = Join-Path $build 'win'
+$out = Join-Path $build 'release'
+$archive = Join-Path $build 'Pulse-windows-x64.zip'
+$null = New-Item -ItemType Directory -Force -Path "$project\lib", "$out\licenses"
+
+function Get-PulseDependency($name, $url, $hash) {
+    $file = Join-Path $build $name
+    if (!(Test-Path -LiteralPath $file)) {
+        curl.exe --fail --silent --show-error --location --retry 2 -o $file $url
+        if ($LASTEXITCODE) { throw "Download failed for $name" }
+    }
+    if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "SHA-256 mismatch for $name" }
+    return $file
+}
+
+if (!(Test-Path "$build\blood\bin\blood.exe")) {
+    $file = Get-PulseDependency 'blood.zip' 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' '99CE754484151E748BB0A02D67C5E2889C25BA56F1B1A805A28BC4D96D3F3CBB'
+    Expand-Archive -LiteralPath $file -DestinationPath "$build\blood" -Force
+}
+if (!(Test-Path "$build\webview2\build\native\x64\WebView2LoaderStatic.lib")) {
+    $file = Get-PulseDependency 'webview2.zip' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg' 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'
+    Expand-Archive -LiteralPath $file -DestinationPath "$build\webview2" -Force
+}
+if (!(Test-Path "$build\llvm\bin\clang.exe") -or !(Test-Path "$build\llvm\bin\lld-link.exe")) {
+    $sevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+    if (!(Test-Path $sevenZip)) { $sevenZip = (Get-Command 7z.exe).Source }
+    $file = Get-PulseDependency 'llvm.exe' 'https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-win64.exe' 'F19AE5BC4823AC69EC01DC2DED503EC80A04AD2208DDA1595D1F0413C148EF90'
+    & $sevenZip x $file "-o$build\llvm" -y bin\clang.exe bin\lld-link.exe bin\llvm-ar.exe bin\llvm-lib.exe bin\llvm-rc.exe
+    if ($LASTEXITCODE) { throw 'LLVM extraction failed' }
+}
+
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (!$vs) { throw 'Visual Studio C++ Build Tools (x64) required' }
+$vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+cmd.exe /d /c "call `"$vcvars`" >nul && set" | ForEach-Object {
+    if ($_ -match '^(PATH|LIB|LIBPATH|INCLUDE|WindowsSdkDir|WindowsSDKVersion|VCToolsInstallDir|VCINSTALLDIR)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+    }
+}
+if ($LASTEXITCODE) { throw 'Could not load x64 build tools' }
+$env:PATH = "$build\blood\bin;$build\llvm\bin;$env:PATH"
+$env:BLOOD_CPU = 'x86-64'
+$env:BLOOD_CACHE_DIR = "$build\cache"
+Copy-Item -LiteralPath "$root\Pulse\main.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
+Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
+
+# Keep the network filter available when Pulse.exe is copied on its own.
+[string[]]$domains = Get-Content -LiteralPath "$PSScriptRoot\ad-domains.txt","$PSScriptRoot\desktop-ads.txt"
+if (!$domains.Count -or ($domains -cnotmatch '^[a-z0-9-]+(?:\.[a-z0-9-]+)+$')) { throw 'Invalid ad domain list' }
+[Array]::Sort($domains, [StringComparer]::Ordinal)
+$domains | ForEach-Object { 'L"' + $_ + '",' } | Set-Content -Encoding ascii "$project\ad-domains.inc"
+
+Push-Location $project
+try {
+    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp"
+    if ($LASTEXITCODE) { throw 'Native compilation failed' }
+    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj
+    if ($LASTEXITCODE) { throw 'Native library failed' }
+    blood check
+    if ($LASTEXITCODE) { throw 'Blood check failed' }
+    blood lint
+    if ($LASTEXITCODE) { throw 'Blood lint failed' }
+    blood test
+    if ($LASTEXITCODE) { throw 'Blood tests failed' }
+    blood build --release --opt 3 --lto thin -o Pulse.exe
+    if ($LASTEXITCODE) { throw 'Blood build failed' }
+    Copy-Item -LiteralPath .\Pulse.exe -Destination $out
+} finally {
+    Pop-Location
+}
+
+Copy-Item -LiteralPath "$PSScriptRoot\README-sl.txt" -Destination $out
+Copy-Item -LiteralPath "$PSScriptRoot\AdAway-NOTICE.txt" -Destination "$out\licenses"
+Copy-Item -LiteralPath "$build\webview2\LICENSE.txt" -Destination "$out\licenses\WebView2-LICENSE.txt"
+Copy-Item -LiteralPath "$build\webview2\NOTICE.txt" -Destination "$out\licenses\WebView2-NOTICE.txt"
+Copy-Item -LiteralPath "$build\blood\LICENSE" -Destination "$out\licenses\Blood-LICENSE.txt"
+Copy-Item -LiteralPath "$build\blood\THIRD-PARTY-NOTICES.md","$build\blood\UNICODE-LICENSE.txt" -Destination "$out\licenses"
+Compress-Archive -LiteralPath "$out\Pulse.exe", "$out\README-sl.txt", "$out\licenses" -DestinationPath $archive -Force
+if ($Smoke) {
+    $test = Join-Path $build 'unpacked'
+    Expand-Archive -LiteralPath $archive -DestinationPath $test -Force
+    if ((Get-FileHash "$test\Pulse.exe").Hash -ne (Get-FileHash "$out\Pulse.exe").Hash) {
+        throw 'Packaged executable differs from release'
+    }
+    python -u "$PSScriptRoot\smoke.py" "$test\Pulse.exe"
+    if ($LASTEXITCODE) { throw 'Browser smoke test failed' }
+}
+$destination = Join-Path $root 'Pulse-windows-x64'
+if (Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$destination\Pulse.exe" }) {
+    $destination = Join-Path $root 'Pulse-windows-x64-AdBlock'
+}
+$null = New-Item -ItemType Directory -Force -Path "$destination\licenses"
+try {
+    Copy-Item -LiteralPath "$out\Pulse.exe" -Destination "$destination\Pulse.exe"
+} catch [System.IO.IOException] {
+    # Never close a running browser to replace a locked executable.
+    $destination = Join-Path $root 'Pulse-windows-x64-AdBlock'
+    $null = New-Item -ItemType Directory -Force -Path "$destination\licenses"
+    Copy-Item -LiteralPath "$out\Pulse.exe" -Destination "$destination\Pulse.exe"
+}
+Copy-Item -LiteralPath "$out\README-sl.txt" -Destination $destination
+Copy-Item -Path "$out\licenses\*" -Destination "$destination\licenses"
+Copy-Item -LiteralPath $archive -Destination $root
+Get-FileHash -LiteralPath "$destination\Pulse.exe", "$root\Pulse-windows-x64.zip" | Format-List Path,Hash

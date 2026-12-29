@@ -1,0 +1,13 @@
+AdAway default blocklist
+Kicelo, Dominik Schuermann and the AdAway contributors
+https://github.com/AdAway/adaway.github.io/commits/master
+https://raw.githubusercontent.com/AdAway/adaway.github.io/master/hosts.txt
+
+Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+
+Pulse uses a snapshot retrieved on 2026-12-29. It extracts DNS names,
+omits local aliases, strips comments and addresses, converts to lowercase,
+sorts and deduplicates entries, and also matches subdomains.
+Original SHA-256
+ab12df220d2c20e659b66e65f8a015cb4c6eafa863d7312c605d7efefbe93d55

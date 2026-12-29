@@ -1,0 +1,44 @@
+namespace pulse
+
+// 0 reject, 1 explicit web URL, 2 infer HTTPS, 3 search, 4 local HTTP
+fn classify(s: str) -> i32 {
+    if s.is_empty() { return 0 }
+    if s.starts_with("https://") || s.starts_with("http://") { return 1 }
+    if s.contains("://") { return 0 }
+    if s.contains(" ") { return 3 }
+    let host = std.text.splitn(std.text.splitn(s, "/", 2)[0], ":", 2)[0]
+    if host == "localhost" || host == "127.0.0.1" { return 4 }
+    if host.contains(".") { return 2 }
+    if s.contains(":") { return 0 }
+    3
+}
+
+
+fn cycle(current: i32, count: i32, step: i32) -> i32 {
+    if count <= 0 { return -1 }
+    (current + count + step) % count
+}
+
+pub fn zoom(percent: i32, delta: i32) -> i32 {
+    if delta == 0 { return 100 }
+    let value = percent + delta
+    if value < 30 { return 30 }
+    if value > 300 { return 300 }
+    value
+}
+
+test "routes" {
+    assert classify("example.org") == 2
+    assert classify("http://example.org") == 1
+    assert classify("localhost:9000") == 4
+    assert classify("file:///etc") == 0
+    assert classify("blood language") == 3
+}
+
+test "tabs and zoom" {
+    assert cycle(0, 3, -1) == 2
+    assert cycle(2, 3, 1) == 0
+    assert cycle(0, 1, 1) == 0
+    assert zoom(300, 10) == 300
+    assert zoom(30, 0) == 100
+}

@@ -1,0 +1,498 @@
+#include "pulse.h"
+#include <windowsx.h>
+#include <objidl.h>
+using std::min;
+using std::max;
+#pragma warning(push)
+#pragma warning(disable: 4458) // Windows SDK 10.0.19041 GDI+ headers
+#include <gdiplus.h>
+#pragma warning(pop)
+
+namespace {
+constexpr int barHeight = 90;
+struct Strip {
+    int width, slots, size;
+    explicit Strip(const Browser& b) {
+        width = MulDiv(b.width, 96, b.dpi);
+        slots = max(1, (width - 16) / 116);
+        size = min(220, (width - 16) / max(1, min(slots, b.count())));
+    }
+    int left(int slot) const { return 8 + slot * size; }
+    int hit(int x) const { return x < 8 ? -1 : (x - 8) / size; }
+};
+
+bool down(UINT key) { return (GetKeyState(key) & 0x8000) != 0; }
+
+LRESULT CALLBACK editProc(HWND edit, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
+    auto b = reinterpret_cast<Browser*>(data);
+    if (msg == WM_KEYDOWN && w == 'A' && down(VK_CONTROL)) {
+        SendMessageW(edit, EM_SETSEL, 0, -1);
+        return 0;
+    }
+    if (msg == WM_CHAR && (w == 1 || w == 13 || w == 27)) return 0;
+    LRESULT result = DefSubclassProc(edit, msg, w, l);
+    if (msg == WM_PAINT && !GetWindowTextLengthW(edit)) {
+        HDC dc = GetDC(edit);
+        RECT rect;
+        GetClientRect(edit, &rect);
+        rect.left += b->px(3);
+        auto prev = SelectObject(dc, b->font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(149,157,175));
+        DrawTextW(dc, L"Search DuckDuckGo or enter a web address", -1, &rect,
+                  DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, prev);
+        ReleaseDC(edit, dc);
+    }
+    return result;
+}
+}
+
+Action shortcut(UINT key) {
+    if (down(VK_CONTROL) && !down(VK_MENU)) {
+        switch (key) {
+        case 'A': return down(VK_SHIFT) ? ToggleAds : None;
+        case 'L': return Address;
+        case 'T': return NewTab;
+        case 'W': return CloseTab;
+        case 'R': return Reload;
+        case VK_TAB: return down(VK_SHIFT) ? Previous : Next;
+        case VK_ADD: case VK_OEM_PLUS: return ZoomIn;
+        case VK_SUBTRACT: case VK_OEM_MINUS: return ZoomOut;
+        case VK_NUMPAD0: case '0': return ResetZoom;
+        }
+    }
+    if (down(VK_MENU) && key == VK_LEFT) return Back;
+    if (down(VK_MENU) && key == VK_RIGHT) return Forward;
+    if (key == VK_F5) return Reload;
+    if (key == VK_ESCAPE) return Stop;
+    return None;
+}
+
+void Browser::setFont() {
+    HFONT old = font;
+    font = CreateFontW(-px(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                       DEFAULT_PITCH, L"Segoe UI");
+    SendMessageW(edit, WM_SETFONT, (WPARAM)font, TRUE);
+    SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+    if (old) DeleteObject(old);
+}
+
+void Browser::layout() {
+    RECT rc;
+    GetClientRect(window, &rc);
+    width = rc.right;
+    height = rc.bottom;
+    int top = px(barHeight);
+    MoveWindow(edit, px(143), px(53), max(1, width - px(322)), px(22), TRUE);
+    RECT bounds{0, top, width, max(top, height)};
+    for (auto& page : tabs)
+        if (page->controller) page->controller->put_Bounds(bounds);
+    int slots = Strip(*this).slots;
+    if (active) {
+        int selected = index(active);
+        first = std::clamp(first, selected - slots + 1, selected);
+        first = std::clamp(first, 0, max(0, count() - slots));
+    }
+    redraw();
+}
+
+void Browser::showAddress() {
+    // Title and history notifications should not move the caret in the edit box.
+    if (GetWindowTextLengthW(edit) == (int)active->address.size()) {
+        wstring old(active->address.size()+1, 0);
+        old.resize(GetWindowTextW(edit, old.data(), (int)old.size()));
+        if (old == active->address) return;
+    }
+    changingText = true;
+    SetWindowTextW(edit, active->address.c_str());
+    changingText = false;
+}
+
+void Browser::selectAddress() {
+    SetFocus(edit);
+    SendMessageW(edit, EM_SETSEL, 0, -1);
+}
+
+void Browser::changed() {
+    if (changingText || !active) return;
+    wstring text(GetWindowTextLengthW(edit) + 1, 0);
+    text.resize(GetWindowTextW(edit, text.data(), (int)text.size()));
+    active->address = std::move(text);
+    active->draft = true;
+    active->error.clear();
+    if (!active->address.empty() && !active->view && !active->preparing && warm.lock() != active) {
+        warm = active;
+        SetTimer(window, WarmTimer, 32, nullptr);
+    }
+    redraw();
+}
+
+void Browser::activate(Page page) {
+    if (active && active->controller) active->controller->put_IsVisible(FALSE);
+    active = page;
+    layout();
+    update(page);
+    if (page->draft) showAddress();
+    if (page->controller && !page->home) page->controller->put_IsVisible(TRUE);
+    if (page->home || page->draft) selectAddress();
+    else page->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+}
+
+void Browser::add() {
+    tabs.push_back(std::make_shared<Tab>());
+    activate(tabs.back());
+}
+
+void Browser::close(Page page) {
+    if (count() == 1) { DestroyWindow(window); return; }
+    int i = index(page);
+    tabs.erase(tabs.begin() + i);
+    if (page == active) activate(tabs[min(i, count()-1)]);
+    else layout();
+}
+
+void Browser::paint(HDC dest) {
+    using namespace Gdiplus;
+    if (!active || width <= 0 || height <= 0) return;
+    const Strip strip(*this);
+    RECT clip{};
+    GetClipBox(dest, &clip);
+    const int h = active->home && clip.bottom > px(barHeight) ? height : min(height, px(barHeight));
+    HDC dc = CreateCompatibleDC(dest);
+    HBITMAP buffer = CreateCompatibleBitmap(dest, width, h);
+    auto previous = SelectObject(dc, buffer);
+    {
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        float scale = dpi / 96.f;
+        g.ScaleTransform(scale, scale);
+        const int W = strip.width;
+        const Color ink(245,246,250), muted(172,181,201), dim(107,114,133);
+        const Color accent(255,96,120), bar(36,39,48);
+        auto fill = [&](Color color, int x, int y, int w, int hh, int radius = 0) {
+            SolidBrush brush(color);
+            if (!radius) { g.FillRectangle(&brush, x, y, w, hh); return; }
+            int d = 2 * radius;
+            GraphicsPath path;
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x+w-d, y, d, d, 270, 90);
+            path.AddArc(x+w-d, y+hh-d, d, d, 0, 90);
+            path.AddArc(x, y+hh-d, d, d, 90, 90);
+            path.CloseFigure();
+            g.FillPath(&brush, &path);
+        };
+        auto text = [&](const wstring& s, Color color, int x, int y, int w, int hh,
+                        int size, bool center = true, bool bold = false) {
+            Font f(L"Segoe UI", (REAL)size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+            StringFormat fmt;
+            fmt.SetAlignment(center ? StringAlignmentCenter : StringAlignmentNear);
+            fmt.SetLineAlignment(StringAlignmentCenter);
+            fmt.SetTrimming(StringTrimmingEllipsisCharacter);
+            fmt.SetFormatFlags(StringFormatFlagsNoWrap);
+            SolidBrush brush(color);
+            g.DrawString(s.c_str(), (int)s.size(), &f, RectF((REAL)x,(REAL)y,(REAL)w,(REAL)hh), &fmt, &brush);
+        };
+        g.Clear(Color(21,23,30));
+        fill(Color(16,17,23), 0, 0, W+1, 39);
+        POINT mouse{};
+        GetCursorPos(&mouse);
+        ScreenToClient(window, &mouse);
+        int mx = MulDiv(mouse.x, 96, dpi), my = MulDiv(mouse.y, 96, dpi);
+        for (int i = first; i < min(count(), first+strip.slots); ++i) {
+            int x = strip.left(i-first), tw = strip.size - 2;
+            auto& tab = tabs[i];
+            bool current = active == tab;
+            if (current || (mx >= x && mx < x+tw && my >= 0 && my < 39)) {
+                Color bg = current ? bar : Color(29,31,40);
+                fill(bg, x, 5, tw, 40, 9);
+                if (current) fill(accent, x+8, 5, tw-16, 2, 1);
+                if (mx > x+tw-29 && mx < x+tw && my >= 5 && my < 39)
+                    fill(Color(66,71,84), x+tw-28, 12, 22, 22, 6);
+            }
+            text(tab->error.empty() ? tab->title : tab->error, current ? ink : muted,
+                 x+10, 5, tw-41, 34, 13, false);
+            Pen closePen(current ? ink : muted, 1.4f);
+            g.DrawLine(&closePen, x+tw-21, 19, x+tw-13, 27);
+            g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
+        }
+        fill(bar, 0, 39, W+1, barHeight-39);
+        for (int x : {26, 64, 102, W-26})
+            if (abs(mx-x) <= 17 && my >= 47 && my <= 81)
+                fill(Color(66,71,84), x-17, 47, 34, 34, 8);
+        auto arrow = [&](int x, int direction, bool enabled) {
+            Pen pen(enabled ? ink : dim, 1.8f);
+            g.DrawLine(&pen, x-8, 64, x+8, 64);
+            for (int sign : {-1,1})
+                g.DrawLine(&pen, x+direction*8, 64, x+direction, 64+sign*7);
+        };
+        arrow(26, -1, active->back);
+        arrow(64, 1, active->forward);
+        Pen refresh(ink, 1.8f);
+        if (active->loading) {
+            g.DrawLine(&refresh, 96,58,108,70);
+            g.DrawLine(&refresh, 96,70,108,58);
+        } else {
+            g.DrawArc(&refresh, 94, 56, 16, 16, 5, 314);
+            g.DrawLine(&refresh, 109, 52, 109, 59);
+            g.DrawLine(&refresh, 102, 59, 109, 59);
+        }
+        Pen plus(accent, 2.f);
+        g.DrawLine(&plus, W-34,64,W-18,64);
+        g.DrawLine(&plus, W-26,56,W-26,72);
+        fill(GetFocus() == edit || !active->error.empty() ? accent : Color(57,62,75),
+             126, 46, W-290, 36, 18);
+        fill(Color(20,22,28), 127, 47, W-292, 34, 17);
+        if (active->loading) fill(accent, 143, 80, (W-324)/3, 2, 1);
+        const int ax = W-156;
+        const bool available = !active->home && active->filterReady && !active->site.empty();
+        const bool enabled = available && active->blockAds;
+        const bool hover = available && mx >= ax && mx < W-50 && my >= 46 && my <= 82;
+        fill(hover ? Color(67,71,84) : enabled ? Color(65,40,52) : Color(29,31,40),
+             ax, 47, 106, 34, 10);
+        const Color state = enabled ? Color(255,131,150) : available ? muted : dim;
+        Pen shield(state, 1.65f);
+        shield.SetLineJoin(LineJoinRound);
+        Point outline[] = {{ax+17,55},{ax+24,58},{ax+23,66},{ax+21,70},{ax+17,73},
+                           {ax+13,70},{ax+11,66},{ax+10,58},{ax+17,55}};
+        g.DrawLines(&shield, outline, 9);
+        if (enabled) {
+            g.DrawLine(&shield, ax+14,63,ax+16,66);
+            g.DrawLine(&shield, ax+16,66,ax+21,61);
+        } else if (available) g.DrawLine(&shield, ax+9,72,ax+25,56);
+        wstring label = L"AdBlock";
+        if (available) label += enabled ? (active->blocked > 999 ? L" 999+" : L" " + std::to_wstring(active->blocked)) : L" off";
+        else if (!active->home && !active->filterReady) label = L"Unavailable";
+        text(label, state, ax+28, 47, 77, 34, 12, false, true);
+        if (h > px(barHeight)) {
+            int y = (MulDiv(height, 96, dpi) + barHeight) / 2 - 20;
+            int x = W/2 - 98;
+            Pen pulse(accent, 4.f);
+            pulse.SetLineJoin(LineJoinRound);
+            pulse.SetStartCap(LineCapRound);
+            pulse.SetEndCap(LineCapRound);
+            Point points[] = {{x,y+3},{x+12,y+3},{x+20,y-16},{x+32,y+18},{x+40,y+3},{x+52,y+3}};
+            g.DrawLines(&pulse, points, 6);
+            text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
+            text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + W   Close tab" : active->error,
+                 active->error.empty() ? muted : accent, 10, y+41, W-20, 32, 14);
+        }
+    }
+    BitBlt(dest, 0, 0, width, h, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, previous);
+    DeleteObject(buffer);
+    DeleteDC(dc);
+    if (!painted) { painted = true; timing("main to first paint", start); }
+}
+
+LRESULT CALLBACK Browser::dispatch(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+    auto b = reinterpret_cast<Browser*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+        b = static_cast<Browser*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+        b->window = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(b));
+    }
+    if (!b) return DefWindowProcW(hwnd, msg, w, l);
+    if (msg == WM_NCDESTROY) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        b->window = nullptr;
+        return DefWindowProcW(hwnd, msg, w, l);
+    }
+    return b->message(msg, w, l);
+}
+
+LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
+    switch (msg) {
+    case WM_CREATE: {
+        dpi = GetDpiForWindow(window);
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(window, 20, &dark, sizeof(dark));
+        edit = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                               0, 0, 0, 0, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!edit) return -1;
+        SetWindowSubclass(edit, editProc, 1, (DWORD_PTR)this);
+        SendMessageW(edit, EM_SETLIMITTEXT, 65535, 0);
+        setFont();
+        add();
+        return 0;
+    }
+    case WM_COMMAND:
+        if ((HWND)l == edit) {
+            if (HIWORD(w) == EN_CHANGE) changed();
+            if (HIWORD(w) == EN_SETFOCUS || HIWORD(w) == EN_KILLFOCUS) redraw();
+        }
+        return 0;
+    case WM_CTLCOLOREDIT:
+        SetTextColor((HDC)w, RGB(247,248,252));
+        SetBkColor((HDC)w, RGB(20,22,28));
+        return (LRESULT)field;
+    case WM_TIMER:
+        if (w == WarmTimer) {
+            KillTimer(window, WarmTimer);
+            auto page = warm.lock();
+            warm.reset();
+            if (page && !page->address.empty()) prepare(page);
+        }
+        return 0;
+    case WM_GETMINMAXINFO:
+        reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {px(480), px(300)};
+        return 0;
+    case WM_DPICHANGED: {
+        dpi = HIWORD(w);
+        setFont();
+        auto rect = reinterpret_cast<RECT*>(l);
+        SetWindowPos(window, nullptr, rect->left, rect->top, rect->right - rect->left,
+                     rect->bottom - rect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        layout();
+        return 0;
+    }
+    case WM_SIZE:
+        if (edit && w != SIZE_MINIMIZED) layout();
+        return 0;
+    case WM_MOVE:
+        if (active && active->controller) active->controller->NotifyParentWindowPositionChanged();
+        break;
+    case WM_ERASEBKGND: return 1;
+    case WM_PRINTCLIENT: paint((HDC)w); return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(window, &ps);
+        paint(dc);
+        EndPaint(window, &ps);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: {
+        int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
+        int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
+        Strip strip(*this);
+        int slot = strip.hit(x);
+        if (y < 39 && slot >= 0 && slot < strip.slots && first + slot < count()) {
+            auto tab = tabs[first+slot];
+            if (msg == WM_MBUTTONDOWN || x > strip.left(slot+1)-31) close(tab);
+            else {
+                activate(tab);
+                pressed = tab;
+                dragStart = x;
+                SetCapture(window);
+            }
+        } else if (msg == WM_LBUTTONDOWN && y >= 46 && y <= 82) {
+            if (abs(x-26) <= 17) action(Back);
+            else if (abs(x-64) <= 17) action(Forward);
+            else if (abs(x-102) <= 17) action(active->loading ? Stop : Reload);
+            else if (abs(x-(strip.width-26)) <= 17) action(NewTab);
+            else if (x >= strip.width-156 && x < strip.width-50) action(ToggleAds);
+            else if (x >= 126 && x <= strip.width-164) selectAddress();
+        }
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (!pressed && GET_Y_LPARAM(l) > px(barHeight)) return 0;
+        int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
+        if (pressed && (w & MK_LBUTTON)) {
+            if (abs(x-dragStart) > 5) dragging = true;
+            if (dragging) {
+                int i = index(pressed), target = std::clamp(first + Strip(*this).hit(x), 0, count()-1);
+                if (i < count() && target != i) {
+                    tabs.erase(tabs.begin()+i);
+                    tabs.insert(tabs.begin()+target, pressed);
+                    layout();
+                }
+            }
+        }
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        TrackMouseEvent(&track);
+        RECT bar{0, 0, width, px(barHeight)};
+        InvalidateRect(window, &bar, FALSE);
+        return 0;
+    }
+    case WM_MOUSELEAVE: redraw(); return 0;
+    case WM_LBUTTONUP:
+        if (GetCapture() == window) ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED: pressed.reset(); dragging = false; return 0;
+    case WM_MOUSEWHEEL: {
+        POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ScreenToClient(window, &p);
+        if (p.y < px(39)) action(GET_WHEEL_DELTA_WPARAM(w) > 0 ? Previous : Next);
+        return 0;
+    }
+    case WM_XBUTTONDOWN:
+        action(GET_XBUTTON_WPARAM(w) == XBUTTON1 ? Back : Forward);
+        return TRUE;
+    case RunAction: action(static_cast<Action>(w)); return 0;
+    case OpenPopup:
+        if (!popups.empty()) {
+            auto url = popups.front();
+            popups.erase(popups.begin());
+            add();
+            navigate(url);
+        }
+        return 0;
+    case WM_DESTROY:
+        KillTimer(window, WarmTimer);
+        pressed.reset();
+        active.reset();
+        tabs.clear();
+        environment.Reset();
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, msg, w, l);
+}
+
+static void runWindow() {
+    Browser app;
+    wchar_t base[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, base))) {
+        MessageBoxW(nullptr, L"Cannot find the local application data folder.", L"Pulse", MB_ICONERROR);
+        return;
+    }
+    app.profile = wstring(base) + L"\\Pulse\\WebView2";
+    // Keep site exceptions in the same profile, including isolated test runs.
+    wchar_t overrideDir[32768];
+    DWORD length = GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", overrideDir, 32768);
+    app.adSettings = (length && length < 32768 ? wstring(overrideDir) : app.profile) +
+                     L"\\Pulse-AdBlock.ini";
+    WNDCLASSW wc{};
+    wc.lpszClassName = L"PulseBrowser";
+    wc.lpfnWndProc = Browser::dispatch;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!RegisterClassW(&wc)) return;
+    app.dpi = GetDpiForSystem();
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    HWND window = CreateWindowExW(0, wc.lpszClassName, L"Pulse",
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
+        min(app.px(1160), int(work.right-work.left)), min(app.px(780), int(work.bottom-work.top)),
+        nullptr, nullptr, wc.hInstance, &app);
+    if (!window) return;
+    ShowWindow(window, SW_SHOWDEFAULT);
+    UpdateWindow(window);
+    app.selectAddress();
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&
+            (msg.hwnd == window || msg.hwnd == app.edit)) {
+            Action op = shortcut((UINT)msg.wParam);
+            if (msg.hwnd == app.edit && msg.wParam == VK_RETURN) op = Submit;
+            if (op != None) { app.action(op); continue; }
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+extern "C" void pulse_run() {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return;
+    Gdiplus::GdiplusStartupInput input;
+    ULONG_PTR token;
+    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok) {
+        runWindow();
+        Gdiplus::GdiplusShutdown(token);
+    }
+    CoUninitialize();
+}
