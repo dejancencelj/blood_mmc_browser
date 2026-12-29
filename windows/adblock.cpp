@@ -81,8 +81,9 @@ void Browser::setAdSite(Page page, const wstring& url) {
     auto host = hostOf(url);
     if (page->site == host) return;
     page->site.assign(host);
-    page->blockAds = !host.empty() &&
-        !GetPrivateProfileIntW(L"exceptions", page->site.c_str(), 0, adSettings.c_str());
+    page->blockAds = !host.empty() && (privateMode ?
+        std::find(privateExceptions.begin(), privateExceptions.end(), page->site) == privateExceptions.end() :
+        !GetPrivateProfileIntW(L"exceptions", page->site.c_str(), 0, adSettings.c_str()));
 }
 
 void Browser::styleAds(Page page) {
@@ -94,7 +95,10 @@ void Browser::toggleAds() {
     if (!active || active->home || !active->filterReady || active->site.empty()) return;
     const bool enable = !active->blockAds;
     const auto site = active->site;
-    if (!WritePrivateProfileStringW(L"exceptions", site.c_str(),
+    if (privateMode) {
+        if (enable) privateExceptions.erase(std::remove(privateExceptions.begin(), privateExceptions.end(), site), privateExceptions.end());
+        else privateExceptions.push_back(site);
+    } else if (!WritePrivateProfileStringW(L"exceptions", site.c_str(),
                                     enable ? nullptr : L"1", adSettings.c_str())) {
         MessageBoxW(window, L"Could not save this site's AdBlock setting.", L"Pulse", MB_ICONWARNING);
         return;

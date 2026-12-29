@@ -53,7 +53,7 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     Ui.enabled(next, 0)
     let _refresh = control(page, bar, c"↻", c"Reload (Ctrl+R)", RELOAD)
     let entry = Ui.entry()
-    Ui.hint(entry, c"Search with Brave or enter a web address")
+    Ui.hint(entry, c"Search or enter a web address")
     Ui.put(page, c"entry", entry)
     Ui.put(entry, c"page", page)
     Ui.pack(bar, entry, 1, 1, 6)
@@ -65,6 +65,7 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     let _history = control(page, bar, c"◷", c"History (Ctrl+H)", HISTORY)
     let add = control(page, bar, c"+", c"New tab (Ctrl+T)", NEW)
     Ui.name(add, c"new")
+    Ui.toolbar(page, bar)
     let home = Ui.row(1, 12)
     Ui.name(home, c"home")
     let logo = Ui.label(c"∿  Pulse")
@@ -82,16 +83,11 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     page
 }
 
-// Reuse the default WebKit context and network cache.
+// All tabs in a private window share an ephemeral WebKit context.
 // Enable page caching for fast back and forward navigation.
 fn prepare(page: u64) -> u64 needs { Ui } {
     let existing = Ui.get(page, c"view")
     if existing != 0 { return existing }
-    let book = Ui.parent(page)
-    if Ui.get(book, c"started") == 0 {
-        Ui.sandbox(Ui.context(), 1)
-        Ui.put(book, c"started", 1)
-    }
     let v = Ui.view()
     Ui.cache(Ui.settings(v), 1)
     Ui.pack(page, v, 1, 1, 0)
@@ -135,6 +131,7 @@ fn on_change(v: u64, kind: u64) needs { Ui, std.sys.Fs } {
         Ui.progress(entry, if value >= 1.0 { 0.0 } else { value })
         return
     }
+    if kind == 1 { Ui.update_star(page) }
     if Ui.focused(entry) == 0 && Ui.uri(v) is .Some(uri) { Ui.set_text(entry, uri.as_ptr()) }
     Ui.enabled(Ui.get(page, c"back"), Ui.can_back(v))
     Ui.enabled(Ui.get(page, c"next"), Ui.can_forward(v))
@@ -143,7 +140,7 @@ fn on_change(v: u64, kind: u64) needs { Ui, std.sys.Fs } {
 fn destination(s: str) -> str needs { Ui, std.mem.Arena } fails { std.Malformed } {
     let mode = classify(std.text.ascii_lower_str(s))
     if mode == 0 { return "" }
-    if mode == 3 { return search_url(s) }
+    if mode == 3 { return search_url(s, Ui.engine()) }
     let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
     let parsed = Ui.parse(std.ffi.CStr.from_str(url)?, 0, 0)
     if parsed == 0 { return "" }
@@ -174,6 +171,16 @@ fn navigate(page: u64, input: str) needs { Ui, std.mem.Arena } fails { std.Malfo
     Ui.load(v, target)
 }
 
+@c_fn("pulse_open_page")
+pub fn open_page(book: u64, target: u64, url: std.ffi.CStr) needs { Ui } {
+    let page = if target == 0 { new_tab(book) } else { target }
+    if url.len() == 0 { return }
+    provide { std.mem.Arena } {
+        try { navigate(page, url.to_str()?)? }
+        catch { std.Malformed { .. } => address(page) }
+    }
+}
+
 fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
     let book = Ui.parent(page)
     if op == PASSWORDS {
@@ -191,10 +198,11 @@ fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
         return
     }
     if op == NEW {
-        let _page = new_tab(book)
+        Ui.open_home(new_tab(book))
         return
     }
     if op == CLOSE {
+        Ui.remember_closed(page)
         if Ui.count(book) == 1 { Ui.destroy(Ui.top(book)) }
         else { Ui.destroy(page) }
         return
@@ -252,6 +260,7 @@ fn handle_shortcut(event: u64, book: u64) -> i32 needs { Ui, std.sys.Fs } {
     let i = Ui.current(book)
     if i < 0 { return 0 }
     let page = Ui.nth(book, i)
+    if Ui.tool_key(k, mods) != 0 { return 1 }
     if (mods & 4) != 0 {
         if k == 108 { address(page) }
         else if k == 104 { perform(page, HISTORY) }
@@ -289,6 +298,10 @@ fn theme() needs { Ui, std.mem.Arena } fails { std.Malformed } {
     #bar entry { background:#14161c; color:#f7f8fc; border:1px solid #373b46; box-shadow:none; border-radius:18px; padding:2px 16px; caret-color:#ff657c; }
     #bar entry:focus { border-color:#ff657c; }
     #bar entry progress { background:#ff657c; }
+    #links { background:#1d1f28; color:#ff7587; padding:3px 10px; }
+    #links button { font-size:13px; padding:3px 7px; color:#d5d9e3; background:none; border:0; box-shadow:none; text-shadow:none; }
+    #links button:hover { background:#424754; }
+    #find { background:#242730; color:#f5f6fa; padding:4px 12px; }
     #home { color:#aab1c2; }
     #logo { font-size:46px; font-weight:bold; color:#ff6078; }
     "#
@@ -311,6 +324,7 @@ pub fn main() {
         let book = Ui.notebook()
         Ui.scrollable(book, 1)
         Ui.add(window, book)
+        Ui.setup(book)
         if Ui.environment(c"PULSE_TIMINGS") != 0 {
             Ui.put(book, c"trace", 1)
             let id = Ui.connect(window, c"draw", Ui.draw_cb().raw(), start, 0, 1)
@@ -321,9 +335,13 @@ pub fn main() {
         let page = new_tab(book)
         Ui.show(window)
         address(page)
-        let _timer = Ui.delay(60000, Ui.reminders_cb().raw(), book)
-        let _state = reminders(book)
+        Ui.startup()
+        if Ui.private_window() == 0 {
+            let _timer = Ui.delay(60000, Ui.reminders_cb().raw(), book)
+            let _state = reminders(book)
+        }
         Ui.run()
+        Ui.shutdown()
     }
 }
 
@@ -382,7 +400,7 @@ fn on_load(v: u64, event: i32) needs { Ui, std.sys.Fs, std.sys.Clock, std.mem.Ar
         Ui.put(v, c"await-title", 0)
     }
     if event == 2 { Ui.put(v, c"committed", 1) }
-    if event == 3 && Ui.get(v, c"committed") != 0 {
+    if event == 3 && Ui.get(v, c"committed") != 0 && Ui.private_window() == 0 {
         Ui.put(v, c"committed", 0)
         try { record_page(v)? }
         catch {

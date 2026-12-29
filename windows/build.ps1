@@ -68,7 +68,7 @@ $domains | ForEach-Object { 'L"' + $_ + '",' } | Set-Content -Encoding ascii "$p
 
 Push-Location $project
 try {
-    cl.exe /nologo /MT /c /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC "/I$sodiumDir\include" "$root\Pulse\vault.c"
+    cl.exe /nologo /MT /c /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC "/I$sodiumDir\include" "$root\Pulse\vault.c" "$root\Pulse\state.c"
     if ($LASTEXITCODE) { throw 'Vault compilation failed' }
     if ($Smoke) {
         cl.exe /nologo /MT /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC /DPULSE_VAULT_TEST "/I$sodiumDir\include" "/I$root\Pulse" "$root\tests\vault_test.c" "$root\Pulse\vault.c" /Fo"$build\" /Fe"$build\vault_test.exe" lib\libsodium.lib winsqlite3.lib bcrypt.lib advapi32.lib
@@ -76,9 +76,9 @@ try {
         & "$build\vault_test.exe" "$build\vault-test-$([guid]::NewGuid()).db"
         if ($LASTEXITCODE) { throw 'Vault tests failed' }
     }
-    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$root\Pulse" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp" "$PSScriptRoot\passwords.cpp"
+    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$root\Pulse" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp" "$PSScriptRoot\passwords.cpp" "$PSScriptRoot\tools.cpp"
     if ($LASTEXITCODE) { throw 'Native compilation failed' }
-    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj vault.obj passwords.obj
+    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj vault.obj passwords.obj state.obj tools.obj
     if ($LASTEXITCODE) { throw 'Native library failed' }
     blood check
     if ($LASTEXITCODE) { throw 'Blood check failed' }

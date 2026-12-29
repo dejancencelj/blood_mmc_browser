@@ -1,5 +1,6 @@
 #include "pulse.h"
 #include <windowsx.h>
+#include <shellapi.h>
 #include <objidl.h>
 using std::min;
 using std::max;
@@ -9,7 +10,8 @@ using std::max;
 #pragma warning(pop)
 
 namespace {
-constexpr int barHeight = 90;
+constexpr int barHeight = 121, linkWidth = 136;
+int linkSlots(int width) { return std::max(0, (width - 249) / linkWidth); }
 struct Strip {
     int width, slots, size;
     explicit Strip(const Browser& b) {
@@ -39,7 +41,7 @@ LRESULT CALLBACK editProc(HWND edit, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWO
         auto prev = SelectObject(dc, b->font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(149,157,175));
-        DrawTextW(dc, L"Search with Brave or enter a web address", -1, &rect,
+        DrawTextW(dc, L"Search or enter a web address", -1, &rect,
                   DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, prev);
         ReleaseDC(edit, dc);
@@ -55,7 +57,13 @@ Action shortcut(UINT key) {
         case 'L': return Address;
         case 'H': return History;
         case 'P': return down(VK_SHIFT) ? Passwords : None;
-        case 'T': return NewTab;
+        case 'T': return down(VK_SHIFT) ? Reopen : NewTab;
+        case 'D': return Bookmark;
+        case 'J': return Downloads;
+        case 'F': return FindPage;
+        case 'N': return down(VK_SHIFT) ? PrivateWindow : None;
+        case VK_DELETE: return down(VK_SHIFT) ? ClearData : None;
+        case VK_OEM_COMMA: return Settings;
         case 'W': return CloseTab;
         case 'R': return Reload;
         case VK_TAB: return down(VK_SHIFT) ? Previous : Next;
@@ -66,6 +74,7 @@ Action shortcut(UINT key) {
     }
     if (down(VK_MENU) && key == VK_LEFT) return Back;
     if (down(VK_MENU) && key == VK_RIGHT) return Forward;
+    if (down(VK_MENU) && key == VK_HOME) return Home;
     if (key == VK_F5) return Reload;
     if (key == VK_ESCAPE) return Stop;
     return None;
@@ -134,6 +143,10 @@ void Browser::changed() {
 void Browser::activate(Page page) {
     if (active && active->controller) active->controller->put_IsVisible(FALSE);
     active = page;
+    if (page->deferred) {
+        page->deferred = false;
+        navigate(page->committed);
+    }
     layout();
     update(page);
     if (page->draft) showAddress();
@@ -148,7 +161,11 @@ void Browser::add() {
 }
 
 void Browser::close(Page page) {
-    if (count() == 1) { DestroyWindow(window); return; }
+    if (count() == 1) { saveTabs(true); DestroyWindow(window); return; }
+    if (!page->committed.empty()) {
+        if (closed.size() == 25) closed.erase(closed.begin());
+        closed.push_back(page->committed);
+    }
     int i = index(page);
     tabs.erase(tabs.begin() + i);
     if (page == active) activate(tabs[min(i, count()-1)]);
@@ -221,6 +238,23 @@ void Browser::paint(HDC dest) {
             g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
         }
         fill(bar, 0, 39, W+1, barHeight-39);
+        fill(Color(29,31,40), 0, 88, W+1, 33);
+        auto item = [&](const wstring& label, int x, int w, Color color, int size = 13) {
+            if (mx >= x && mx < x+w && my >= 88 && my < barHeight)
+                fill(Color(59,64,76), x, 91, w-2, 27, 6);
+            text(label, color, x+4, 90, w-8, 28, size);
+        };
+        item(L"Home", 6, 56, muted);
+        const bool saved = bookmarked();
+        item(saved ? L"★" : L"☆", 62, 36, privateMode || active->committed.empty() ? dim : saved ? accent : muted, 20);
+        const int slots = linkSlots(W - (privateMode ? 68 : 0));
+        int shown = min(slots, (int)bookmarks.size());
+        for (int i = 0; i < shown; ++i)
+            item(bookmarks[i].title, 98+i*linkWidth, linkWidth, ink);
+        if (shown < (int)bookmarks.size()) item(L"»", 98+shown*linkWidth, 32, muted, 18);
+        if (privateMode) text(L"Private", accent, W-186, 90, 66, 28, 13, true, true);
+        item(L"Downloads", W-119, 80, muted);
+        item(L"···", W-39, 36, ink, 21);
         for (int x : {26, 64, 102, W-218, W-180, W-26})
             if (abs(mx-x) <= 17 && my >= 47 && my <= 81)
                 fill(Color(66,71,84), x-17, 47, 34, 34, 8);
@@ -290,7 +324,8 @@ void Browser::paint(HDC dest) {
             text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
             text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : active->error,
                  active->error.empty() ? muted : accent, 10, y+41, W-20, 32, 14);
-            text(L"Ctrl + Shift + P   Passwords", muted, 10, y+75, W-20, 25, 14);
+            text(privateMode ? L"Private window   ·   Downloads stay on disk" : L"Ctrl + D   Bookmark      ·      Ctrl + J   Downloads      ·      Ctrl + ,   Settings",
+                 privateMode ? accent : muted, 10, y+75, W-20, 25, 14);
         }
     }
     BitBlt(dest, 0, 0, width, h, dc, 0, 0, SRCCOPY);
@@ -328,8 +363,8 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         SetWindowSubclass(edit, editProc, 1, (DWORD_PTR)this);
         SendMessageW(edit, EM_SETLIMITTEXT, 65535, 0);
         setFont();
-        add();
-        SetTimer(window, VaultTimer, 1000, nullptr);
+        startTabs();
+        if (!privateMode) SetTimer(window, VaultTimer, 1000, nullptr);
         return 0;
     }
     case WM_COMMAND:
@@ -395,6 +430,14 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
                 dragStart = x;
                 SetCapture(window);
             }
+        } else if (msg == WM_LBUTTONDOWN && y >= 88 && y < barHeight) {
+            int shown = min(linkSlots(strip.width - (privateMode ? 68 : 0)), (int)bookmarks.size());
+            if (x >= strip.width-39) action(Menu);
+            else if (x >= strip.width-119) action(Downloads);
+            else if (x < 62) action(Home);
+            else if (x < 98) action(Bookmark);
+            else if (x < 98+shown*linkWidth) navigate(bookmarks[(x-98)/linkWidth].url);
+            else if (x < 130+shown*linkWidth && shown < (int)bookmarks.size()) toolsMenu(true);
         } else if (msg == WM_LBUTTONDOWN && y >= 46 && y <= 82) {
             if (abs(x-26) <= 17) action(Back);
             else if (abs(x-64) <= 17) action(Forward);
@@ -442,6 +485,10 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         action(GET_XBUTTON_WPARAM(w) == XBUTTON1 ? Back : Forward);
         return TRUE;
     case RunAction: action(static_cast<Action>(w)); return 0;
+    case WM_APP + 3:
+        MessageBoxW(window, w ? L"Cookies and cache cleared." : L"Could not clear cookies and cache.",
+                    L"Cookies and cache – Pulse", w ? MB_ICONINFORMATION : MB_ICONERROR);
+        return 0;
     case OpenPopup:
         if (!popups.empty()) {
             auto url = popups.front();
@@ -449,6 +496,10 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
             add();
             navigate(url);
         }
+        return 0;
+    case WM_CLOSE:
+        saveTabs();
+        DestroyWindow(window);
         return 0;
     case WM_DESTROY:
         KillTimer(window, VaultTimer);
@@ -475,6 +526,12 @@ static void runWindow() {
     wchar_t overrideDir[32768];
     DWORD length = GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", overrideDir, 32768);
     if (length && length < 32768) app.profile = overrideDir;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    app.privateMode = argv && argc == 2 && !wcscmp(argv[1], L"--private");
+    LocalFree(argv);
+    if (!app.privateMode) SHCreateDirectoryExW(nullptr, app.profile.c_str(), nullptr);
+    app.storage = pulse_state_open(utf8(app.profile + L"\\Pulse-Browser.db").c_str(), app.privateMode, &app.prefs);
     app.adSettings = app.profile + L"\\Pulse-AdBlock.ini";
     app.historyPath = utf8(app.profile + L"\\Pulse-History.tsv");
     app.vaultPath = app.profile + L"\\Pulse-Vault.db";
@@ -495,7 +552,7 @@ static void runWindow() {
     if (!window) return;
     ShowWindow(window, SW_SHOWDEFAULT);
     UpdateWindow(window);
-    app.selectAddress();
+    if (app.active->home && !app.active->loading) app.selectAddress();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&

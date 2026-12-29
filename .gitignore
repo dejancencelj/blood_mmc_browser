@@ -2,6 +2,7 @@
 /build/
 /dist/
 /Pulse/pulse
+/Pulse/lib/
 /Pulse-windows-x64/
 /Pulse-windows-x64-AdBlock/
 /Pulse-*.zip
@@ -22,6 +23,7 @@ WebView2/
 Pulse-AdBlock.ini
 Pulse-History.tsv
 Pulse-Vault.db*
+Pulse-Browser.db*
 history.tsv
 
 # Local configuration and signing keys

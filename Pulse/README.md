@@ -14,7 +14,13 @@ Use an ordinary desktop account with a working graphical session, D-Bus and user
 
 ## Browse
 
-Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms are sent to Brave Search on submission. Links that request a new window open in a new tab when initiated by the user. Drag tabs to reorder them.
+Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms go to Brave Search by default. Choose DuckDuckGo or Google in **··· → Settings**. Drag tabs to reorder them.
+
+Use the star to add or remove a bookmark. Click a saved page on the bookmarks bar, or choose **»** to see additional pages. Settings accepts a full HTTP(S) home page for new tabs and an existing absolute download folder. Leave either field blank to use the Pulse start screen or system download folder. The downloads window lists transfers for this session and lets you cancel or open them.
+
+Closing the window saves open web addresses and the selected tab. On restart Pulse loads the selected page first and other tabs when selected. Closing the final tab with Ctrl+W clears the session. Disable **Restore open tabs at startup** to remove the saved session and start with your home page. Bookmarks, settings and session URLs are stored unencrypted in `$XDG_DATA_HOME/pulse/Pulse-Browser.db`. Clearing history leaves them intact.
+
+Private windows use an ephemeral WebKit context with separate cookies. Pulse skips history and session writes, and bookmarks are read-only. Files you download remain on disk.
 
 Press **Ctrl+H** or click the clock to see the last 250 distinct URLs across tabs, most recent first. Filter by title or address and double-click a result or choose **Open** to revisit it in the current tab.
 
@@ -23,6 +29,14 @@ Pulse stores page titles, full URLs (including search terms) and last visit time
 | Keys | Action |
 | --- | --- |
 | Ctrl+L | Select the address |
+| Ctrl+D | Add or remove a bookmark |
+| Ctrl+Shift+T | Reopen a closed tab |
+| Ctrl+J | Downloads |
+| Ctrl+F | Find in page. Enter / Shift+Enter move between matches. Esc closes the bar. |
+| Ctrl+Shift+N | Private window |
+| Ctrl+Shift+Delete | Clear cookies and cache after confirmation |
+| Ctrl+, | Settings |
+| Alt+Home | Home page |
 | Ctrl+H | Open browsing history |
 | Ctrl+Shift+P | Open the password manager |
 | Ctrl+T / Ctrl+W | Open / close a tab |
@@ -62,16 +76,16 @@ The test container blocked bubblewrap user mapping. Only local test pages were u
 
 Install [Blood v0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and put the compiler on PATH. The release was built with Clang 19 and LLD.
 
-    sudo apt install clang lld libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
-    blood check
-    blood test
-    blood lint
-    blood build --release --opt 3 --lto thin
+    sudo apt install clang lld binutils pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
+    sh build.sh
+
+The script compiles GTK controls with pkg-config, runs Blood check, lint and tests, then builds the release. For the local browser test install Python 3, xdotool, dbus-x11, xvfb and xauth. Run `dbus-run-session -- xvfb-run -a python3 ../tests/linux_smoke.py` from the source directory (use `tests/linux_smoke.py` in the ZIP). This uses a temporary profile and loopback server.
 
 The native tests cover URL handling, Brave Search query escaping, history ordering, limits and deletion, tab cycling and zoom bounds. For a desktop smoke test, open a local HTML page served over HTTP, verify its title and script output, follow a link, navigate back, change zoom, then open and close a second tab. Restart with the same test profile and use Ctrl+H to find, reopen and clear the test pages.
 
 - `browser.blood` contains the window, tab lifecycle, navigation, shortcuts and optional instrumentation.
 - `desktop.blood` declares native library calls and callback signatures for Linux LP64.
+- `state.c` provides shared SQLite storage for preferences, tabs and bookmarks. `tools.c` and `downloads.c` implement the GTK controls.
 - `history.blood` manages the local history file for both platforms. `history_dialog.blood` implements the GTK dialog.
 - `main.blood` contains address classification, tab cycling and zoom rules.
 - `passwords.blood` implements the GTK password manager. `vault.c` and `vault.h` implement the shared vault.

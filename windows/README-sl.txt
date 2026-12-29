@@ -7,8 +7,29 @@ in znova zaženi Pulse.
 
 V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter.
 Pulse za običajne domene uporabi HTTPS, za localhost in 127.0.0.1 pa HTTP.
-Iskalni niz po potrditvi pošlje iskalniku Brave Search. Podatki spletnih mest
+Privzeti iskalnik je Brave Search. Podatki spletnih mest
 in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
+
+Zaznamki, zavihki in nastavitve
+
+Z zvezdico ali Ctrl+D dodaj oziroma odstrani prikazano stran. Zaznamek
+odpreš s klikom v vrstici. Dodatne zaznamke najdeš pod ».
+V meniju ··· izberi Settings ali pritisni Ctrl+, za izbiro iskalnika
+(Brave Search, DuckDuckGo ali Google), domače strani in mape za prenose.
+Vpiši celoten naslov HTTP ali HTTPS in polno pot do obstoječe mape.
+Prazni polji uporabita začetni zaslon Pulse in sistemsko mapo za prenose.
+Domača stran se odpre v novem zavihku ali ob zagonu brez shranjene seje.
+
+Ob zaprtju okna se shranijo naslovi odprtih strani in izbrani zavihek.
+Po ponovnem zagonu se ostali zavihki naložijo ob izbiri. Ctrl+W na zadnjem
+zavihku izprazni sejo. Izklop možnosti Restore open tabs at startup izbriše
+shranjeno sejo. Zaznamki, naslovi seje in nastavitve so brez šifriranja
+v Pulse-Browser.db v mapi profila. Brisanje zgodovine jih ne odstrani.
+
+Zasebno okno uporablja WebView2 InPrivate. Zasebni obiski in seja se ne
+shranjujejo, zaznamke lahko odpiraš, prenesene datoteke ostanejo na disku.
+Ctrl+Shift+Delete po potrditvi izbriše piškotke in predpomnilnik profila.
+S tem se lahko odjaviš s spletnih mest.
 
 Zgodovina
 
@@ -63,6 +84,14 @@ ne more vedno ločiti od vsebine.
 
 Bližnjice
   Ctrl+L                     Izberi naslov
+  Ctrl+D                     Dodaj ali odstrani zaznamek
+  Ctrl+Shift+T               Znova odpri zaprti zavihek
+  Ctrl+J                     Preglej ali prekliči prenose, odpri datoteko
+  Ctrl+F                     Poišči besedilo na strani
+  Ctrl+Shift+N               Novo zasebno okno
+  Ctrl+Shift+Delete          Izbriši piškotke in predpomnilnik
+  Ctrl+,                     Nastavitve
+  Alt+Home                   Domača stran
   Ctrl+H                     Odpri zgodovino
   Ctrl+Shift+P               Odpri upravitelja gesel
   Ctrl+T / Ctrl+W            Odpri ali zapri zavihek

@@ -22,20 +22,20 @@ pub fn change_zoom(level: i32, delta: i32) -> i32 {
     zoom(level, delta)
 }
 
-fn destination(s: str) -> str {
+fn destination(s: str, engine: i32) -> str {
     let mode = classify(std.text.ascii_lower_str(s))
     if mode == 0 { return "" }
-    if mode == 3 { return search_url(s) }
+    if mode == 3 { return search_url(s, engine) }
     let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
     if !web_url(url) { return "" }
     url
 }
 
 @c_fn("pulse_submit")
-pub fn submit(window: u64, input: std.ffi.CStr) -> i32 needs { Ui } {
+pub fn submit(window: u64, input: std.ffi.CStr, engine: i32) -> i32 needs { Ui } {
     provide { std.mem.Arena } {
         try {
-            let url = destination(input.to_str()?.trim())
+            let url = destination(input.to_str()?.trim(), engine)
             if url.is_empty() { return 0 }
             Ui.load(window, std.ffi.CStr.from_str(url)?)
             return 1
@@ -94,22 +94,24 @@ pub fn clear(path: std.ffi.CStr) -> i32 {
 }
 
 test "parse destinations and encode search terms" {
-    assert destination("HTTPS://example.org/Mixed") == "HTTPS://example.org/Mixed"
-    assert destination("localhost:8787/test") == "http://localhost:8787/test"
-    assert destination("example.org") == "https://example.org"
-    assert destination("a + b&c") == "https://search.brave.com/search?q=a%20%2B%20b%26c"
-    assert destination("https://user:pass@example.org") == ""
-    assert destination("https:///path") == ""
-    assert destination("file:///etc/passwd") == ""
-    assert destination("javascript:alert(1)") == ""
+    assert destination("HTTPS://example.org/Mixed", 0) == "HTTPS://example.org/Mixed"
+    assert destination("localhost:8787/test", 0) == "http://localhost:8787/test"
+    assert destination("example.org", 0) == "https://example.org"
+    assert destination("a + b&c", 0) == "https://search.brave.com/search?q=a%20%2B%20b%26c"
+    assert destination("a + b&c", 1) == "https://duckduckgo.com/?q=a%20%2B%20b%26c"
+    assert destination("example.org", 2) == "https://example.org"
+    assert destination("https://user:pass@example.org", 0) == ""
+    assert destination("https:///path", 0) == ""
+    assert destination("file:///etc/passwd", 0) == ""
+    assert destination("javascript:alert(1)", 0) == ""
 }
 
 test "unicode search, local paths and invalid authorities" {
-    assert destination("č ž") == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
-    assert destination("127.0.0.1:8000/a?b=@") == "http://127.0.0.1:8000/a?b=@"
-    assert destination("http://@example.org") == ""
-    assert destination("http://:80/") == ""
-    assert destination("https://example.org:99999") == ""
-    assert destination("https://") == ""
-    assert destination("") == ""
+    assert destination("č ž", 0) == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
+    assert destination("127.0.0.1:8000/a?b=@", 0) == "http://127.0.0.1:8000/a?b=@"
+    assert destination("http://@example.org", 0) == ""
+    assert destination("http://:80/", 0) == ""
+    assert destination("https://example.org:99999", 0) == ""
+    assert destination("https://", 0) == ""
+    assert destination("", 0) == ""
 }

@@ -2,9 +2,28 @@
 
 Pulse je spletni brskalnik z zavihki. Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
 
+## Osnovne funkcije
+
+| Bližnjica | Dejanje |
+| --- | --- |
+| Ctrl+D | Dodaj ali odstrani zaznamek za prikazano stran. Enako naredi zvezdica. |
+| Ctrl+Shift+T | Znova odpri zadnji zaprti zavihek v tem oknu. |
+| Ctrl+J | Prikaži prenose, spremljaj napredek, prekliči prenos ali odpri datoteko. |
+| Ctrl+F | Poišči in označi besedilo na strani. Enter in Shift+Enter izbereta naslednji ali prejšnji zadetek. |
+| Ctrl+Shift+N | Odpri zasebno okno. |
+| Ctrl+Shift+Delete | Po potrditvi izbriši piškotke in predpomnilnik trenutnega profila. |
+| Ctrl+, | Nastavi iskalnik, domačo stran, mapo za prenose in obnovitev seje. |
+| Alt+Home | Odpri domačo stran. |
+
+Klik na zaznamek v vrstici odpre stran. Dodatne zaznamke najdeš pod **»**. Meni **···** vsebuje tudi nastavitve. Za domačo stran vnesi celoten naslov HTTP ali HTTPS. Odpre se v novih zavihkih in ob zagonu brez shranjenih strani. Prazno polje ohrani začetni zaslon Pulse. Za prenose vnesi polno pot do obstoječe mape ali pusti polje prazno za sistemsko mapo.
+
+Ob običajnem zaprtju okna Pulse privzeto shrani naslove odprtih spletnih strani in izbrani zavihek. Ob naslednjem zagonu naloži izbrano stran, ostale pa ob izbiri zavihka. Zaprtje zadnjega zavihka s Ctrl+W izprazni sejo. V nastavitvah lahko izklopiš **Restore open tabs at startup**, kar izbriše shranjeno sejo. Obnovitev ne vključuje obrazcev, neoddanih vnosov ali položaja na strani.
+
+Zaznamki, nastavitve in naslovi seje so lokalno shranjeni brez šifriranja v `Pulse-Browser.db` v mapi profila. Brisanje zgodovine ne odstrani zaznamkov ali odprtih zavihkov. **Zasebno okno** uporablja ločene piškotke in ne zapisuje obiskov ali seje. Zaznamki in nastavitve so v njem na voljo samo za branje. Prenesene datoteke ostanejo na disku.
+
 ## Iskanje in zgodovina
 
-V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter. Pulse iskalni niz pošlje iskalniku **Brave Search**.
+V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter. Pulse iskalni niz pošlje izbranemu iskalniku. Privzeti je **Brave Search**, na izbiro sta še DuckDuckGo in Google.
 
 S **Ctrl+H** ali klikom na uro odpri zgodovino vseh zavihkov. Poišči stran po naslovu ali URL-ju in jo odpri z dvoklikom ali gumbom **Open**. Pulse lokalno shrani zadnjih 250 različnih URL-jev, naslove strani in čas zadnjega obiska. Seznam ostane na voljo tudi po ponovnem zagonu. Z gumbom **Clear history…** in potrditvijo izbrišeš seznam. Piškotki, predpomnilnik in pomik nazaj ali naprej v odprtih zavihkih ostanejo nespremenjeni.
 
@@ -66,7 +85,7 @@ Za preverjanje končnega ZIP-a potrebuješ še [Python 3.10 ali novejši](https:
 pwsh -NoProfile -File .\windows\build.ps1 -Smoke
 ```
 
-Možnost `-Smoke` zažene [preizkus trezorja s simulirano uro](tests/vault_test.c). Nato [preizkus brskalnika](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom, izmišljenimi gesli in lokalnim spletnim strežnikom. Preveri gesla, JavaScript, zavihke, blokiranje oglasov in zgodovino po ponovnem zagonu. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
+Možnost `-Smoke` zažene [preizkus trezorja s simulirano uro](tests/vault_test.c). Nato [preizkus brskalnika](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom, izmišljenimi gesli in lokalnim spletnim strežnikom. Med drugim preveri zaznamke, obnovo seje, prenos v izbrano mapo, ločitev zasebnih piškotkov in brisanje piškotkov. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
 
 ## Pogoste težave
 

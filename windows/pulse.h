@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "state.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -22,14 +23,15 @@ using std::wstring;
 
 extern "C" int pulse_cycle(int index, int count, int step);
 extern "C" int pulse_zoom(int level, int delta);
-extern "C" int pulse_submit(void* window, const char* text);
+extern "C" int pulse_submit(void* window, const char* text, int engine);
 extern "C" int pulse_allowed(const char* url);
 extern "C" int pulse_record(const char* path, const char* url, const char* title);
 extern "C" int pulse_history(void* list, const char* path);
 extern "C" int pulse_clear_history(const char* path);
 
 enum Action { None, NewTab, CloseTab, Next, Previous, Address, Submit,
-              Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds, History, Passwords };
+              Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds, History, Passwords,
+              Bookmark, Reopen, Downloads, FindPage, PrivateWindow, ClearData, Settings, Home, Menu };
 constexpr UINT RunAction = WM_APP + 1;
 constexpr UINT OpenPopup = WM_APP + 2;
 constexpr UINT_PTR WarmTimer = 1;
@@ -43,7 +45,9 @@ struct Tab {
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> view;
     wstring title = L"New tab";
-    wstring address, pending, error;
+    wstring address, pending, error, committed;
+    bool deferred = false;
+    Action afterPrepare = None;
     wstring site;
     UINT64 navigationId = 0;
     unsigned blocked = 0;
@@ -55,6 +59,7 @@ struct Tab {
 };
 
 using Page = std::shared_ptr<Tab>;
+struct Link { wstring url, title; };
 
 struct Browser {
     HWND window = nullptr, edit = nullptr;
@@ -70,6 +75,12 @@ struct Browser {
     std::vector<wstring> popups;
     ComPtr<ICoreWebView2Environment> environment;
     wstring profile;
+    bool privateMode = false;
+    PulseState* storage = nullptr;
+    PulsePrefs prefs{};
+    std::vector<Link> bookmarks;
+    std::vector<wstring> closed;
+    std::vector<wstring> privateExceptions;
     wstring adSettings;
     std::string historyPath;
     bool historyWriteFailed = false;
@@ -78,7 +89,7 @@ struct Browser {
     bool vaultBusy = false;
     Clock::time_point nextReminder{};
 
-    ~Browser() { DeleteObject(font); DeleteObject(field); }
+    ~Browser() { pulse_state_close(storage); DeleteObject(font); DeleteObject(field); }
     int px(int value) const { return MulDiv(value, dpi, 96); }
     int count() const { return static_cast<int>(tabs.size()); }
     int index(const Page& page) const {
@@ -94,6 +105,15 @@ struct Browser {
     void activate(Page page);
     void add();
     void close(Page page);
+    void startTabs();
+    void saveTabs(bool empty = false);
+    void toggleBookmark();
+    bool bookmarked() const;
+    void toolsMenu(bool overflow);
+    void privateWindow();
+    void settings();
+    void webTool(Action op);
+    void applyFolder(Page tab);
     void action(Action op);
     void navigate(const wstring& address);
     void prepare(Page page);

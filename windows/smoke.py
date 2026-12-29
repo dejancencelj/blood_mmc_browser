@@ -3,6 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -55,7 +56,16 @@ class Page(BaseHTTPRequestHandler):
             mime, body = "application/javascript", b"window.banner = true;"
         elif self.path.startswith("/article.js"):
             mime, body = "application/javascript", b"window.article = true;"
+        elif self.path == "/download":
+            mime, body = "application/octet-stream", b"Pulse test file"
+        elif self.path in ("/cookie", "/private", "/check"):
+            cookie = self.headers.get("Cookie", "")
+            body = f"<title>{self.path} {cookie or 'empty'}</title>".encode()
         self.send_response(404 if self.path == "/missing" else 200)
+        if self.path == "/download":
+            self.send_header("Content-Disposition", 'attachment; filename="pulse-test.txt"')
+        if self.path == "/cookie":
+            self.send_header("Set-Cookie", "pulse=normal; Max-Age=600; Path=/")
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -69,12 +79,12 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
-def smoke(exe, base, profile, restart=False):
+def smoke(exe, base, profile, restart=False, private=False):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=profile, PULSE_TIMINGS="1")
-    proc = subprocess.Popen([exe], startupinfo=startup, env=env)
+    proc = subprocess.Popen([exe] + (["--private"] if private else []), startupinfo=startup, env=env)
     hwnd = None
 
     def find(cls="PulseBrowser", caption=None):
@@ -109,7 +119,8 @@ def smoke(exe, base, profile, restart=False):
     try:
         hwnd = wait("window", find)
         edit = wait("address bar", lambda: user.FindWindowExW(hwnd, None, "Edit", None))
-        wait("new tab", lambda: title().startswith("New tab"))
+        if not restart:
+            wait("new tab", lambda: title().startswith("New tab"))
         dpi = user.GetDpiForWindow(hwnd)
         rect = w.RECT()
         user.GetClientRect(hwnd, c.byref(rect))
@@ -161,7 +172,7 @@ def smoke(exe, base, profile, restart=False):
                 buf = c.create_unicode_buffer(256)
                 user.SendMessageW(field(index), 0xD, len(buf), c.addressof(buf))
                 return buf.value
-            wait("master field", lambda: field(201))
+            wait("master fields ready", lambda: field(201) and (restart or field(202)) and field(2))
             if restart:
                 type_address("wrong password for test", field(201))
                 command(1)
@@ -199,6 +210,51 @@ def smoke(exe, base, profile, restart=False):
                     raise RuntimeError("Plaintext in vault")
             print("PASS encrypted storage")
 
+        def action(code):
+            user.PostMessageW(hwnd, 0x8001, code, 0)  # RunAction, as posted by WebView2
+
+        def rows(table):
+            with sqlite3.connect(Path(profile) / "Pulse-Browser.db") as db:
+                return db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+
+        def load(path):
+            type_address(base + path)
+            key(13)
+
+        if private:
+            before = (history(), rows("tabs"), rows("bookmarks"))
+            load("/private")
+            wait("private window has isolated cookies", lambda: title().startswith("/private empty") and "(Private)" in title())
+            click(80, 104)
+            user.PostMessageW(hwnd, 0x10, 0, 0)
+            assert proc.wait(timeout=10) == 0
+            assert (history(), rows("tabs"), rows("bookmarks")) == before
+            print("PASS private history, session and bookmarks unchanged")
+            return
+
+        if restart:
+            page("/restored")
+            assert len(rows("tabs")) == 2 and rows("tabs")[1][1] == 1
+            assert rows("prefs")[0][1] == 1 and len(rows("bookmarks")) == 1
+            click(50, 23)
+            page("/background")
+            click(130, 104)
+            page("/one")
+            click(80, 104)
+            wait("remove saved bookmark", lambda: not rows("bookmarks"))
+            load("/check")
+            wait("cookie persists before clearing", lambda: title().startswith("/check pulse=normal"))
+            action(22)
+            ask = wait("confirm clearing cookies", lambda: find("#32770", "Clear cookies and cache"))
+            user.PostMessageW(ask, 0x111, 6, 0)
+            def result_dialog():
+                return find("#32770", "Cookies and cache – Pulse")
+            done = wait("clear cookies and cache", result_dialog)
+            ok = wait("confirmation ready", lambda: user.FindWindowExW(done, None, "Button", None))
+            user.PostMessageW(ok, 0xF5, 0, 0)  # BM_CLICK
+            wait("close confirmation", lambda: not result_dialog())
+            key(0x74)
+            wait("cookie gone", lambda: title().startswith("/check empty"))
         vault_test()
 
         if restart:
@@ -210,9 +266,16 @@ def smoke(exe, base, profile, restart=False):
             wait("clear history", lambda: count() == 0 and not history_file.exists())
             user.PostMessageW(window, 0x111, 2, 0)
             wait("close history", lambda: not dialog())
+            action(23)
+            settings = wait("reopen settings", lambda: find("#32770", "Settings – Pulse"))
+            checkbox = wait("restore option", lambda: user.GetDlgItem(settings, 2) and user.GetDlgItem(settings, 304))
+            user.SendMessageW(checkbox, 0xF1, 0, 0)  # BM_SETCHECK / BST_UNCHECKED
+            user.PostMessageW(settings, 0x111, 1, 0)
+            wait("disable session restore", lambda: rows("prefs")[0][2] == 0 and not rows("tabs"))
             user.PostMessageW(hwnd, 0x10, 0, 0)
             if proc.wait(timeout=10) != 0:
                 raise RuntimeError("Unclean exit")
+            assert not rows("tabs")
             print("PASS clean exit")
             return
 
@@ -270,6 +333,29 @@ def smoke(exe, base, profile, restart=False):
         user.PostMessageW(window, 0x111, 1, 0)  # Open
         page("/one")
         wait("reopened page moves to top", lambda: history()[0][0] == expected[-1])
+        click(80, 104)
+        wait("bookmark current URL", lambda: rows("bookmarks") == [(expected[-1], "JS /one č")])
+        action(23)
+        settings = wait("settings", lambda: find("#32770", "Settings – Pulse"))
+        wait("settings ready", lambda: user.GetDlgItem(settings, 303) and user.GetDlgItem(settings, 2))
+        user.SendMessageW(user.GetDlgItem(settings, 301), 0x14E, 1, 0)
+        type_address("http://" + base + "/home", user.GetDlgItem(settings, 302))
+        type_address(profile, user.GetDlgItem(settings, 303))
+        user.PostMessageW(settings, 0x111, 1, 0)
+        wait("saved settings", lambda: rows("prefs") and rows("prefs")[0][1] == 1)
+        click(width-26, 64)
+        page("/home")
+        load("/closed")
+        page("/closed")
+        click(265, 23, 0x207)
+        page("/one")
+        action(18)
+        page("/closed")
+        load("/download")
+        download = Path(profile) / "pulse-test.txt"
+        wait("download in configured folder", lambda: download.exists() and download.read_bytes() == b"Pulse test file")
+        click(265, 23, 0x207)
+        page("/one")
 
         def filter_page(host, status):
             type_address("http://" + host + ":" + base.split(":")[1] + "/filter")
@@ -287,13 +373,27 @@ def smoke(exe, base, profile, restart=False):
         if requests.count(banner) != 1:
             raise RuntimeError("Expected exactly one banner request")
         click(width-26, 64)
-        wait("filter test in a new tab", lambda: title().startswith("New tab"))
+        page("/home")
         filter_page("localhost", "blocked")
         filter_page("127.0.0.1", "allowed")
         click(width-103, 64)
         wait("AdBlock re-enabled", lambda: title().startswith("blocked 127.0.0.1"))
         if requests.count(banner) != 2:
             raise RuntimeError("Per-site request filtering failed")
+        load("/cookie")
+        wait("set cookie", lambda: title().startswith("/cookie "))
+        load("/check")
+        wait("normal cookie available", lambda: title().startswith("/check pulse=normal"))
+        smoke(exe, base, profile, private=True)
+        click(50, 23)
+        wait("select background tab", lambda: "127.0.0.1" in title())
+        load("/background")
+        page("/background")
+        click(265, 23)
+        wait("select second tab", lambda: title().startswith("/check pulse=normal"))
+        load("/restored")
+        page("/restored")
+        type_address(base + "/unsent-draft")
         user.PostMessageW(hwnd, 0x10, 0, 0)
         if proc.wait(timeout=10) != 0:
             raise RuntimeError("Unclean exit")

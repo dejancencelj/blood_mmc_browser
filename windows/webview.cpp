@@ -45,7 +45,7 @@ static wstring readString(Getter get) {
 
 void Browser::update(Page tab) {
     if (active == tab) {
-        wstring caption = tab->title + L" – Pulse";
+        wstring caption = tab->title + (privateMode ? L" – Pulse (Private)" : L" – Pulse");
         SetWindowTextW(window, caption.c_str());
         if (!tab->draft) showAddress();
     }
@@ -130,13 +130,27 @@ void Browser::attach(Page page) {
         tab->controller = controller;
         controller->put_IsVisible(FALSE);
         events(tab);
+        applyFolder(tab);
         layout();
         timing("prepare controller", began);
         loadPending(tab);
+        if (tab == active && tab->afterPrepare != None)
+            PostMessageW(window, RunAction, tab->afterPrepare, 0);
+        tab->afterPrepare = None;
         return S_OK;
     };
-    HRESULT hr = environment->CreateCoreWebView2Controller(window,
-        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(ready).Get());
+    auto callback = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(ready);
+    HRESULT hr;
+    if (privateMode) {
+        ComPtr<ICoreWebView2Environment10> env;
+        ComPtr<ICoreWebView2ControllerOptions> options;
+        if (FAILED(environment.As(&env)) || FAILED(env->CreateCoreWebView2ControllerOptions(&options)) ||
+            FAILED(options->put_IsInPrivateModeEnabled(TRUE))) {
+            fail(page, L"Private browsing requires a newer WebView2 Runtime.");
+            return;
+        }
+        hr = env->CreateCoreWebView2ControllerWithOptions(window, options.Get(), callback.Get());
+    } else hr = environment->CreateCoreWebView2Controller(window, callback.Get());
     if (FAILED(hr)) ready(hr, nullptr);
 }
 
@@ -172,7 +186,9 @@ void Browser::events(Page page) {
     view->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>(
         [this, weak](ICoreWebView2* v, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
             if (auto tab = weak.lock()) {
-                if (!tab->draft) tab->address = readString([&](LPWSTR* s) { return v->get_Source(s); });
+                auto url = readString([&](LPWSTR* s) { return v->get_Source(s); });
+                if (!tab->draft) tab->address = url;
+                tab->committed = pulse_valid_url(utf8(url).c_str()) ? url : L"";
                 update(tab);
             }
             return S_OK;
@@ -216,7 +232,7 @@ void Browser::events(Page page) {
                 int status = 0;
                 ComPtr<ICoreWebView2NavigationCompletedEventArgs2> details;
                 if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&details)))) details->get_HttpStatusCode(&status);
-                if (success && (!status || (status >= 200 && status < 400))) {
+                if (!privateMode && success && (!status || (status >= 200 && status < 400))) {
                     auto title = readString([&](LPWSTR* s) { return v->get_DocumentTitle(s); });
                     historyWriteFailed = !pulse_record(historyPath.c_str(), utf8(url).c_str(), utf8(title).c_str());
                 }
@@ -246,6 +262,8 @@ void Browser::events(Page page) {
             if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN &&
                 kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) return S_OK;
             Action op = shortcut(key);
+            // Use WebView2's own find box and accelerators when the document has focus.
+            if (op == FindPage) return S_OK;
             if (op != None && weak.lock() == active) {
                 args->put_Handled(TRUE);
                 // WebView2 does not permit synchronous browser calls here.
@@ -259,7 +277,28 @@ void Browser::action(Action op) {
     if (!active) return;
     switch (op) {
     case Address: selectAddress(); return;
-    case NewTab: add(); return;
+    case NewTab:
+        add();
+        if (*prefs.home) navigate(wide(prefs.home));
+        return;
+    case Home:
+        if (*prefs.home) navigate(wide(prefs.home));
+        else if (active->home) selectAddress();
+        else add();
+        return;
+    case Bookmark: toggleBookmark(); return;
+    case Reopen:
+        if (!closed.empty()) {
+            auto url = closed.back();
+            closed.pop_back();
+            add();
+            navigate(url);
+        }
+        return;
+    case Menu: toolsMenu(false); return;
+    case PrivateWindow: privateWindow(); return;
+    case Settings: settings(); return;
+    case Downloads: case FindPage: case ClearData: webTool(op); return;
     case CloseTab: close(active); return;
     case ToggleAds: toggleAds(); return;
     case History: showHistory(); return;
@@ -268,7 +307,7 @@ void Browser::action(Action op) {
         activate(tabs[pulse_cycle(index(active), count(), op == Next ? 1 : -1)]);
         return;
     case Submit:
-        if (!pulse_submit(this, utf8(active->address).c_str())) {
+        if (!pulse_submit(this, utf8(active->address).c_str(), prefs.engine)) {
             active->error = L"Invalid address";
             selectAddress();
             redraw();

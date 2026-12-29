@@ -28,8 +28,18 @@ fn web_url(url: str) -> bool {
     } catch { std.Malformed { .. } => { return false } }
 }
 
-fn search_url(s: str) -> str {
-    let query = "https://search.brave.com/search?q="
+@c_fn("pulse_valid_url")
+pub fn valid_saved_url(input: std.ffi.CStr) -> i32 {
+    try {
+        if history_url(input.to_str()?) { return 1 }
+    } catch { std.Malformed { .. } => { return 0 } }
+    0
+}
+
+fn search_url(s: str, engine: i32) -> str {
+    let query = if engine == 1 { "https://duckduckgo.com/?q=" }
+        else if engine == 2 { "https://www.google.com/search?q=" }
+        else { "https://search.brave.com/search?q=" }
     std.url.encode_component(mut query, s)
     query
 }
@@ -55,9 +65,11 @@ test "routes" {
     assert classify("blood language") == 3
 }
 
-test "Brave Search encodes a single query parameter" {
-    assert search_url("a + b&c") == "https://search.brave.com/search?q=a%20%2B%20b%26c"
-    assert search_url("č ž") == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
+test "search engines encode a single query parameter" {
+    assert search_url("a + b&c", 0) == "https://search.brave.com/search?q=a%20%2B%20b%26c"
+    assert search_url("č ž", 0) == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
+    assert search_url("a&b", 1) == "https://duckduckgo.com/?q=a%26b"
+    assert search_url("č +", 2) == "https://www.google.com/search?q=%C4%8D%20%2B"
 }
 
 test "tabs and zoom" {
@@ -66,4 +78,13 @@ test "tabs and zoom" {
     assert cycle(0, 1, 1) == 0
     assert zoom(300, 10) == 300
     assert zoom(30, 0) == 100
+}
+
+test "saved tabs, home and bookmarks require web addresses without credentials" {
+    assert valid_saved_url(c"https://example.org/a?q=1#title") == 1
+    assert valid_saved_url(c"http://127.0.0.1:8080/a") == 1
+    assert valid_saved_url(c"https://user:pass@example.org/") == 0
+    assert valid_saved_url(c"file:///private") == 0
+    assert valid_saved_url(c"javascript:alert(1)") == 0
+    assert valid_saved_url(c"unsent words") == 0
 }
