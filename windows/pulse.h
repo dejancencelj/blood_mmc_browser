@@ -24,14 +24,18 @@ extern "C" int pulse_cycle(int index, int count, int step);
 extern "C" int pulse_zoom(int level, int delta);
 extern "C" int pulse_submit(void* window, const char* text);
 extern "C" int pulse_allowed(const char* url);
+extern "C" int pulse_record(const char* path, const char* url, const char* title);
+extern "C" int pulse_history(void* list, const char* path);
+extern "C" int pulse_clear_history(const char* path);
 
 enum Action { None, NewTab, CloseTab, Next, Previous, Address, Submit,
-              Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds };
+              Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds, History };
 constexpr UINT RunAction = WM_APP + 1;
 constexpr UINT OpenPopup = WM_APP + 2;
 constexpr UINT_PTR WarmTimer = 1;
 Action shortcut(UINT key);
 std::string utf8(const wstring& text);
+wstring wide(const char* text);
 void timing(const char* label, Clock::time_point start);
 
 struct Tab {
@@ -66,6 +70,8 @@ struct Browser {
     ComPtr<ICoreWebView2Environment> environment;
     wstring profile;
     wstring adSettings;
+    std::string historyPath;
+    bool historyWriteFailed = false;
 
     ~Browser() { DeleteObject(font); DeleteObject(field); }
     int px(int value) const { return MulDiv(value, dpi, 96); }
@@ -93,6 +99,7 @@ struct Browser {
     void installAdBlock(Page page);
     void setAdSite(Page page, const wstring& url);
     void toggleAds();
+    void showHistory();
     void styleAds(Page page);
     void update(Page page);
     LRESULT message(UINT msg, WPARAM w, LPARAM l);

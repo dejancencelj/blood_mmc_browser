@@ -11,6 +11,7 @@ const IN: u64 = 8
 const OUT: u64 = 9
 const RESET: u64 = 10
 const PREPARE: u64 = 11
+const HISTORY: u64 = 12
 
 fn control(page: u64, bar: u64, icon: std.ffi.CStr, hint: std.ffi.CStr, action: u64) -> u64 needs { Ui } {
     let b = Ui.button(icon)
@@ -51,12 +52,13 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     Ui.enabled(next, 0)
     let _refresh = control(page, bar, c"↻", c"Reload (Ctrl+R)", RELOAD)
     let entry = Ui.entry()
-    Ui.hint(entry, c"Search DuckDuckGo or enter a web address")
+    Ui.hint(entry, c"Search with Brave or enter a web address")
     Ui.put(page, c"entry", entry)
     Ui.put(entry, c"page", page)
     Ui.pack(bar, entry, 1, 1, 6)
     listen(entry, c"activate", Ui.action_cb().raw(), GO)
     listen(entry, c"changed", Ui.action_cb().raw(), PREPARE)
+    let _history = control(page, bar, c"◷", c"History (Ctrl+H)", HISTORY)
     let add = control(page, bar, c"+", c"New tab (Ctrl+T)", NEW)
     Ui.name(add, c"new")
     let home = Ui.row(1, 12)
@@ -64,7 +66,7 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     let logo = Ui.label(c"∿  Pulse")
     Ui.name(logo, c"logo")
     Ui.pack(home, logo, 0, 0, 0)
-    Ui.pack(home, Ui.label(c"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + W   Close tab"), 0, 0, 0)
+    Ui.pack(home, Ui.label(c"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History"), 0, 0, 0)
     Ui.pack(page, home, 1, 0, 0)
     Ui.put(page, c"home", home)
     Ui.show(header)
@@ -93,7 +95,8 @@ fn prepare(page: u64) -> u64 needs { Ui } {
     Ui.put(page, c"zoom", 100)
     let cb = Ui.notify_cb().raw()
     listen(v, c"create", Ui.create_cb().raw(), 0)
-    if Ui.get(book, c"trace") != 0 { listen(v, c"load-changed", Ui.load_cb().raw(), 0) }
+    listen(v, c"load-changed", Ui.load_cb().raw(), 0)
+    listen(v, c"load-failed", Ui.failed_cb().raw(), 0)
     listen(v, c"notify::uri", cb, 1)
     listen(v, c"notify::title", cb, 2)
     listen(v, c"notify::estimated-load-progress", cb, 3)
@@ -102,13 +105,25 @@ fn prepare(page: u64) -> u64 needs { Ui } {
 }
 
 @c_fn("pulse_notify")
-pub fn changed(v: u64, _spec: u64, kind: u64) needs { Ui } {
+pub fn changed(v: u64, _spec: u64, kind: u64) {
+    provide { Ui, std.sys.SystemFs } { on_change(v, kind) }
+}
+
+fn on_change(v: u64, kind: u64) needs { Ui, std.sys.Fs } {
     let page = Ui.parent(v)
     if page == 0 || Ui.get(page, c"home") != 0 { return }
     let entry = Ui.get(page, c"entry")
     if kind == 2 {
-        let title = Ui.title(v)
-        if title != 0 { Ui.set_label(Ui.get(page, c"title"), title) }
+        let .Some(title) = Ui.title(v) else { return }
+        Ui.set_label(Ui.get(page, c"title"), title.as_ptr())
+        if Ui.get(v, c"await-title") != 0 && title.len() > 0 && Ui.uri(v) is .Some(uri) {
+            Ui.put(v, c"await-title", 0)
+            try { fill_title(std.path.join(history_dir()?, "history.tsv"), uri.to_str()?, title.to_str()?)? }
+            catch {
+                std.Malformed { .. } => { let _rc = Ui.output(c"Invalid history data") },
+                std.sys.IoError { .. } => { let _rc = Ui.output(c"Could not save title") },
+            }
+        }
         return
     }
     if kind == 3 {
@@ -116,7 +131,7 @@ pub fn changed(v: u64, _spec: u64, kind: u64) needs { Ui } {
         Ui.progress(entry, if value >= 1.0 { 0.0 } else { value })
         return
     }
-    if Ui.focused(entry) == 0 && Ui.uri(v) != 0 { Ui.set_text(entry, Ui.uri(v)) }
+    if Ui.focused(entry) == 0 && Ui.uri(v) is .Some(uri) { Ui.set_text(entry, uri.as_ptr()) }
     Ui.enabled(Ui.get(page, c"back"), Ui.can_back(v))
     Ui.enabled(Ui.get(page, c"next"), Ui.can_forward(v))
 }
@@ -124,12 +139,7 @@ pub fn changed(v: u64, _spec: u64, kind: u64) needs { Ui } {
 fn destination(s: str) -> str needs { Ui, std.mem.Arena } fails { std.Malformed } {
     let mode = classify(std.text.ascii_lower_str(s))
     if mode == 0 { return "" }
-    if mode == 3 {
-        let encoded = Ui.escape(std.ffi.CStr.from_str(s)?, 0, 0)
-        defer Ui.free(encoded.as_ptr())
-        let query = encoded.to_str()?
-        return "https://duckduckgo.com/?q=$query"
-    }
+    if mode == 3 { return search_url(s) }
     let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
     let parsed = Ui.parse(std.ffi.CStr.from_str(url)?, 0, 0)
     if parsed == 0 { return "" }
@@ -160,8 +170,15 @@ fn navigate(page: u64, input: str) needs { Ui, std.mem.Arena } fails { std.Malfo
     Ui.load(v, target)
 }
 
-fn perform(page: u64, op: u64) needs { Ui } {
+fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
     let book = Ui.parent(page)
+    if op == HISTORY {
+        provide { std.mem.Arena } {
+            try { show_history(page)? }
+            catch { std.Malformed { .. } => address(page) }
+        }
+        return
+    }
     if op == NEW {
         let _page = new_tab(book)
         return
@@ -194,7 +211,7 @@ fn perform(page: u64, op: u64) needs { Ui } {
     if op == RELOAD { Ui.reload(v) }
     if op == STOP {
         Ui.stop(v)
-        if Ui.uri(v) != 0 { Ui.set_text(Ui.get(page, c"entry"), Ui.uri(v)) }
+        if Ui.uri(v) is .Some(uri) { Ui.set_text(Ui.get(page, c"entry"), uri.as_ptr()) }
     }
     if op == IN || op == OUT || op == RESET {
         let delta: i32 = if op == IN { 10 } else if op == OUT { -10 } else { 0 }
@@ -205,15 +222,19 @@ fn perform(page: u64, op: u64) needs { Ui } {
 }
 
 @c_fn("pulse_action")
-pub fn click(widget: u64, op: u64) needs { Ui } {
-    perform(Ui.get(widget, c"page"), op)
+pub fn click(widget: u64, op: u64) {
+    provide { Ui, std.sys.SystemFs } { perform(Ui.get(widget, c"page"), op) }
 }
 
 @c_fn("pulse_quit")
 pub fn end_window(_w: u64, _data: u64) needs { Ui } { Ui.quit() }
 
 @c_fn("pulse_key")
-pub fn shortcut(_w: u64, event: u64, book: u64) -> i32 needs { Ui } {
+pub fn shortcut(_w: u64, event: u64, book: u64) -> i32 {
+    provide { Ui, std.sys.SystemFs } { handle_shortcut(event, book) }
+}
+
+fn handle_shortcut(event: u64, book: u64) -> i32 needs { Ui, std.sys.Fs } {
     let k = 0u32
     let mods = 0u32
     if Ui.key(event, mut k) == 0 || Ui.modifiers(event, mut mods) == 0 { return 0 }
@@ -222,6 +243,7 @@ pub fn shortcut(_w: u64, event: u64, book: u64) -> i32 needs { Ui } {
     let page = Ui.nth(book, i)
     if (mods & 4) != 0 {
         if k == 108 { address(page) }
+        else if k == 104 { perform(page, HISTORY) }
         else if k == 116 { perform(page, NEW) }
         else if k == 119 { perform(page, CLOSE) }
         else if k == 114 { perform(page, RELOAD) }
@@ -326,10 +348,35 @@ pub fn first_draw(window: u64, _context: u64, start: u64) -> i32 needs { Ui } {
     0
 }
 
+@c_fn("pulse_load_failed")
+pub fn load_failed(v: u64, _event: i32, _uri: u64, _error: u64, _data: u64) -> i32 needs { Ui } {
+    Ui.put(v, c"committed", 0)
+    0
+}
+
 @c_fn("pulse_load")
-pub fn load_event(v: u64, event: i32, _data: u64) needs { Ui } {
+pub fn load_event(v: u64, event: i32, _data: u64) {
+    provide { Ui, std.sys.SystemFs, std.sys.Clock.Live, std.mem.Arena } { on_load(v, event) }
+}
+
+fn on_load(v: u64, event: i32) needs { Ui, std.sys.Fs, std.sys.Clock, std.mem.Arena } {
     let page = Ui.parent(v)
     if page == 0 || Ui.get(page, c"home") != 0 { return }
+    // WebKit emits FINISHED after a failure too. Only record committed loads.
+    if event == 0 {
+        Ui.put(v, c"committed", 0)
+        Ui.put(v, c"await-title", 0)
+    }
+    if event == 2 { Ui.put(v, c"committed", 1) }
+    if event == 3 && Ui.get(v, c"committed") != 0 {
+        Ui.put(v, c"committed", 0)
+        try { record_page(v)? }
+        catch {
+            std.Malformed { .. } => { let _rc = Ui.output(c"Invalid history data") },
+            std.sys.IoError { .. } => { let _rc = Ui.output(c"Could not save history") },
+        }
+    }
+    if Ui.get(Ui.parent(page), c"trace") == 0 { return }
     let start = Ui.get(page, c"start")
     if event == 0 && start == 0 { Ui.put(page, c"start", Ui.time()) }
     if event == 3 && start != 0 {
@@ -361,7 +408,7 @@ test "parse destinations and encode search terms" {
             assert destination("HTTPS://example.org/Mixed")? == "HTTPS://example.org/Mixed"
             assert destination("localhost:8787/test")? == "http://localhost:8787/test"
             assert destination("example.org")? == "https://example.org"
-            assert destination("a + b&c")? == "https://duckduckgo.com/?q=a%20%2B%20b%26c"
+            assert destination("a + b&c")? == "https://search.brave.com/search?q=a%20%2B%20b%26c"
             assert destination("https://user:pass@example.org")? == ""
             assert destination("https:///path")? == ""
             assert destination("file:///etc/passwd")? == ""

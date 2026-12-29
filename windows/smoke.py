@@ -21,12 +21,19 @@ user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
 user.GetClientRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
 user.GetDpiForWindow.argtypes = [w.HWND]
 user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
+user.GetDlgItem.argtypes = [w.HWND, c.c_int]
+user.GetDlgItem.restype = w.HWND
 requests = []
 
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         requests.append(self.path)
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/three")
+            self.end_headers()
+            return
         mime = "text/html"
         body = ("<!doctype html><meta charset=utf-8><title>Loading</title>"
                 "<script>document.title = 'JS ' + location.pathname + ' č';</script>").encode()
@@ -48,7 +55,7 @@ class Page(BaseHTTPRequestHandler):
             mime, body = "application/javascript", b"window.banner = true;"
         elif self.path.startswith("/article.js"):
             mime, body = "application/javascript", b"window.article = true;"
-        self.send_response(200)
+        self.send_response(404 if self.path == "/missing" else 200)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -62,7 +69,7 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
-def smoke(exe, base, profile):
+def smoke(exe, base, profile, restart=False):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
@@ -70,10 +77,10 @@ def smoke(exe, base, profile):
     proc = subprocess.Popen([exe], startupinfo=startup, env=env)
     hwnd = None
 
-    def find():
+    def find(cls="PulseBrowser", caption=None):
         h = None
         while True:
-            h = user.FindWindowExW(None, h, "PulseBrowser", None)
+            h = user.FindWindowExW(None, h, cls, caption)
             if not h:
                 return None
             pid = w.DWORD()
@@ -113,9 +120,9 @@ def smoke(exe, base, profile):
             user.PostMessageW(hwnd, msg, 1, coords)
             user.PostMessageW(hwnd, msg+1, 0, coords)
 
-        def type_address(value):
+        def type_address(value, field=edit):
             text = c.create_unicode_buffer(value)
-            user.SendMessageW(edit, 0xC, 0, c.addressof(text))
+            user.SendMessageW(field, 0xC, 0, c.addressof(text))
 
         def key(vk):
             user.PostMessageW(edit, 0x100, vk, 1)
@@ -124,9 +131,40 @@ def smoke(exe, base, profile):
         def page(path):
             wait("JavaScript " + path, lambda: title().startswith("JS " + path + " č"))
 
+        history_file = Path(profile) / "Pulse-History.tsv"
+
+        def history():
+            if not history_file.exists():
+                return []
+            return [line.split("\t") for line in history_file.read_text(encoding="utf-8").splitlines()]
+
+        def dialog():
+            return find("#32770", "History – Pulse")
+
+        def open_history():
+            click(width-180, 64)
+            window = wait("history dialog", dialog)
+            results = wait("history list", lambda: user.GetDlgItem(window, 102))
+            return window, lambda: user.SendMessageW(results, 0x1004, 0, 0)  # LVM_GETITEMCOUNT
+
+        if restart:
+            window, count = open_history()
+            wait("history across restarts", lambda: count() == len(history()) >= 3)
+            user.PostMessageW(window, 0x111, 103, 0)  # Clear
+            confirm = wait("confirm clearing", lambda: find("#32770", "Clear history"))
+            user.PostMessageW(confirm, 0x111, 6, 0)  # IDYES
+            wait("clear history", lambda: count() == 0 and not history_file.exists())
+            user.PostMessageW(window, 0x111, 2, 0)
+            wait("close history", lambda: not dialog())
+            user.PostMessageW(hwnd, 0x10, 0, 0)
+            if proc.wait(timeout=10) != 0:
+                raise RuntimeError("Unclean exit")
+            print("PASS clean exit")
+            return
+
         type_address(base + "/one")
         time.sleep(1)
-        if requests:
+        if requests or history():
             raise RuntimeError("The warm-up sent the typed address")
         key(13)
         page("/one")
@@ -142,7 +180,10 @@ def smoke(exe, base, profile):
         wait("F5 reload", lambda: requests.count("/two") > visits)
         click(width-26, 64)
         wait("second tab", lambda: title().startswith("New tab"))
-        type_address(base + "/three")
+        type_address(base + "/missing")
+        key(13)
+        page("/missing")
+        type_address(base + "/redirect")
         key(13)
         page("/three")
         click(50, 23)
@@ -157,6 +198,24 @@ def smoke(exe, base, profile):
         time.sleep(.25)
         if "/draft" in requests:
             raise RuntimeError("Closed tab navigated to draft")
+
+        expected = ["http://" + base + "/" + path for path in ("three", "two", "one")]
+        wait("recent visits across tabs, excluding errors and redirects",
+             lambda: [row[0] for row in history()] == expected)
+        if any(len(row) != 3 or len(row[1]) != 16 for row in history()):
+            raise RuntimeError(f"Bad history format: {history()!r}")
+        window, count = open_history()
+        wait("no duplicates or drafts", lambda: count() == 3)
+        search = user.GetDlgItem(window, 101)
+        type_address("no matching page", search)
+        wait("empty filter result", lambda: count() == 0)
+        type_address(base, search)
+        wait("filter history by URL", lambda: count() == 3)
+        type_address("JS /ONE č", search)
+        wait("filter history by title", lambda: count() == 1)
+        user.PostMessageW(window, 0x111, 1, 0)  # Open
+        page("/one")
+        wait("reopened page moves to top", lambda: history()[0][0] == expected[-1])
 
         def filter_page(host, status):
             type_address("http://" + host + ":" + base.split(":")[1] + "/filter")
@@ -202,7 +261,10 @@ if __name__ == "__main__":
         worker.start()
         try:
             with tempfile.TemporaryDirectory(prefix="Pulse-test-", ignore_cleanup_errors=True) as profile:
-                smoke(str(Path(sys.argv[1]).resolve()), f"127.0.0.1:{server.server_port}", profile)
+                exe = str(Path(sys.argv[1]).resolve())
+                base = f"127.0.0.1:{server.server_port}"
+                smoke(exe, base, profile)
+                smoke(exe, base, profile, restart=True)
                 time.sleep(1)
         finally:
             server.shutdown()

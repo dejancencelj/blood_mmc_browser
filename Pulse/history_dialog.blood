@@ -1,0 +1,161 @@
+namespace pulse
+
+fn history_dir() -> str needs { Ui } fails { std.Malformed } {
+    std.path.join(Ui.data_dir().to_str()?, "pulse")
+}
+
+fn record_page(v: u64) needs { Ui, std.sys.Fs, std.sys.Clock, std.mem.Arena } fails { std.Malformed, std.sys.IoError } {
+    // The built-in error document may finish under the failed URL.
+    let resource = Ui.main_resource(v)
+    if resource == 0 { return }
+    let response = Ui.response(resource)
+    if response == 0 { return }
+    let status = Ui.http_status(response)
+    if status < 200 || status >= 400 { return }
+    let .Some(uri) = Ui.uri(v) else { return }
+    let title = match Ui.title(v) { .Some(name) => name.to_str()?, .None => "" }
+    let dir = history_dir()?
+    if Ui.make_dirs(std.ffi.CStr.from_str(dir)?, 448) != 0 { // 0700, user only
+        let _rc = Ui.output(c"Could not create Pulse data directory")
+        return
+    }
+    save_visit(std.path.join(dir, "history.tsv"), uri.to_str()?, title)?
+    if title.is_empty() { Ui.put(v, c"await-title", 1) }
+}
+
+// WebKit can deliver the title after FINISHED. Fill the missing field
+// without moving an older visit or recreating a cleared entry.
+fn fill_title(path: str, url: str, title: str) needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    let rows = read_history(path)?
+    let data = ""
+    let updated = false
+    for row in rows {
+        let name = if row.url == url && row.title.is_empty() {
+            updated = true
+            history_title(title)
+        } else { row.title.clone() }
+        data.push("${row.url}\t${row.when}\t$name\n")
+    }
+    if updated { std.sys.Fs.write_atomic(path, data)? }
+}
+
+test "late titles preserve recency and respect history deletion" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let url = "https://example.org/a"
+        save_visit("test.tsv", url, "")?
+        save_visit("test.tsv", "https://example.org/b", "Second")?
+        fill_title("test.tsv", url, "First")?
+        assert read_history("test.tsv")?[1].title == "First"
+        clear_history("test.tsv")?
+        fill_title("test.tsv", url, "Late")?
+        assert !std.sys.Fs.exists("test.tsv")?
+    }
+}
+
+@c_fn("pulse_filter")
+pub fn filter_history(entry: u64, list: u64) needs { Ui } {
+    let query = std.text.lower(Ui.text(entry).to_str() ?? "")
+    let index = 0i32
+    let first = 0u64
+    loop {
+        let row = Ui.row_at(list, index)
+        if row == 0 { break }
+        let label = Ui.label_text(Ui.child(row)).to_str() ?? ""
+        let found = query.is_empty() || std.text.lower(label).contains(query)
+        Ui.visible(row, if found { 1 } else { 0 })
+        if found && first == 0 { first = row }
+        index += 1
+    }
+    Ui.select_row(list, first)
+    Ui.enabled(Ui.get(list, c"open"), if first == 0 { 0 } else { 1 })
+    if index > 0 {
+        Ui.set_label(Ui.get(list, c"status"), if first == 0 { c"No matches".as_ptr() } else { c"Most recent first".as_ptr() })
+    }
+}
+
+@c_fn("pulse_activate_row")
+pub fn activate_row(list: u64, row: u64, dialog: u64) needs { Ui } {
+    Ui.select_row(list, row)
+    Ui.respond(dialog, 1)
+}
+
+fn confirm_clear(owner: u64) -> bool needs { Ui } {
+    let ask = Ui.dialog()
+    defer Ui.destroy(ask)
+    Ui.owner(ask, owner)
+    Ui.caption(ask, c"Clear history")
+    Ui.border(ask, 12)
+    Ui.pack(Ui.content(ask), Ui.label(c"Delete all pages from Pulse history?"), 0, 0, 14)
+    let _cancel = Ui.response_button(ask, c"Cancel", -6)
+    let _yes = Ui.response_button(ask, c"Clear history", 1)
+    Ui.default_response(ask, -6)
+    Ui.show(ask)
+    Ui.run_dialog(ask) == 1
+}
+
+fn show_history(page: u64) needs { Ui, std.sys.Fs, std.mem.Arena } fails { std.Malformed } {
+    let path = std.path.join(history_dir()?, "history.tsv")
+    let dialog = Ui.dialog()
+    defer Ui.destroy(dialog)
+    Ui.owner(dialog, Ui.top(page))
+    Ui.caption(dialog, c"History – Pulse")
+    Ui.size(dialog, 740, 510)
+    Ui.border(dialog, 12)
+    let content = Ui.content(dialog)
+    let search = Ui.entry()
+    Ui.hint(search, c"Search history")
+    Ui.activate_default(search, 1)
+    Ui.pack(content, search, 0, 1, 4)
+    let scroll = Ui.scroller(0, 0)
+    let list = Ui.list_box()
+    Ui.single_click(list, 0)
+    Ui.add(scroll, list)
+    Ui.pack(content, scroll, 1, 1, 6)
+    let status = Ui.label(c"No history yet")
+    Ui.pack(content, status, 0, 1, 6)
+    Ui.put(list, c"status", status)
+    let clear = Ui.response_button(dialog, c"Clear history…", 2)
+    let _close = Ui.response_button(dialog, c"Close", -6)
+    let open = Ui.response_button(dialog, c"Open", 1)
+    Ui.put(list, c"open", open)
+    Ui.default_response(dialog, 1)
+    let visits = try { read_history(path)? } catch {
+        std.Malformed { .. } => {
+            Ui.set_label(status, c"Invalid history data.".as_ptr())
+            Vec.new()
+        },
+        std.sys.IoError { .. } => {
+            Ui.set_label(status, c"Cannot read history.".as_ptr())
+            Vec.new()
+        }
+    }
+    for row in visits {
+        let text = "${row.when}    ${row.title}\n${row.url}"
+        let label = Ui.label(std.ffi.CStr.from_str(text)?)
+        Ui.ellipsis(label, 3)
+        Ui.align(label, 0.0)
+        Ui.tip(label, std.ffi.CStr.from_str(row.url)?)
+        Ui.add(list, label)
+    }
+    Ui.enabled(clear, if std.sys.Fs.exists(path) ?? false { 1 } else { 0 })
+    listen(search, c"changed", Ui.filter_cb().raw(), list)
+    listen(list, c"row-activated", Ui.activate_row_cb().raw(), dialog)
+    Ui.show(dialog)
+    filter_history(search, list)
+    Ui.focus(search)
+    loop {
+        let result = Ui.run_dialog(dialog)
+        if result == 1 {
+            let row = Ui.selection(list)
+            if row != 0 { navigate(page, visits[Ui.row_index(row).to_u32().to_u64()].url)? }
+        }
+        if result != 2 { break }
+        if !confirm_clear(dialog) { continue }
+        try {
+            clear_history(path)?
+            break
+        } catch {
+            std.sys.IoError { .. } => Ui.set_label(status, c"Could not clear history.".as_ptr()),
+        }
+    }
+}

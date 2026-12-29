@@ -49,7 +49,7 @@ if ($LASTEXITCODE) { throw 'Could not load x64 build tools' }
 $env:PATH = "$build\blood\bin;$build\llvm\bin;$env:PATH"
 $env:BLOOD_CPU = 'x86-64'
 # Blood requires its cache outside the Git checkout. Keep its default or the user's override.
-Copy-Item -LiteralPath "$root\Pulse\main.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
+Copy-Item -LiteralPath "$root\Pulse\main.blood", "$root\Pulse\history.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
 Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
 
 # Keep the network filter available when Pulse.exe is copied on its own.
@@ -60,9 +60,9 @@ $domains | ForEach-Object { 'L"' + $_ + '",' } | Set-Content -Encoding ascii "$p
 
 Push-Location $project
 try {
-    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp"
+    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp"
     if ($LASTEXITCODE) { throw 'Native compilation failed' }
-    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj
+    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj
     if ($LASTEXITCODE) { throw 'Native library failed' }
     blood check
     if ($LASTEXITCODE) { throw 'Blood check failed' }

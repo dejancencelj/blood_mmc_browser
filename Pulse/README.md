@@ -14,11 +14,16 @@ Use an ordinary desktop account with a working graphical session, D-Bus and user
 
 ## Browse
 
-Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms are sent to DuckDuckGo on submission. Links that request a new window open in a new tab when initiated by the user. Drag tabs to reorder them.
+Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms are sent to Brave Search on submission. Links that request a new window open in a new tab when initiated by the user. Drag tabs to reorder them.
+
+Press **Ctrl+H** or click the clock to see the last 250 distinct URLs across tabs, most recent first. Filter by title or address and double-click a result or choose **Open** to revisit it in the current tab.
+
+Pulse stores page titles, full URLs (including search terms) and last visit times as plain text in `$XDG_DATA_HOME/pulse/history.tsv`, normally `~/.local/share/pulse/history.tsv`. Choose **Clear history…** and confirm to delete that list. Cookies, cache and back/forward navigation in open tabs are unaffected.
 
 | Keys | Action |
 | --- | --- |
 | Ctrl+L | Select the address |
+| Ctrl+H | Open browsing history |
 | Ctrl+T / Ctrl+W | Open / close a tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Alt+Left / Alt+Right | Back / forward |
@@ -52,9 +57,10 @@ Install [Blood v0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
     blood lint
     blood build --release --opt 3 --lto thin
 
-The native tests cover URL handling, query escaping, tab cycling and zoom bounds. For a desktop smoke test, open a local HTML page served over HTTP, verify its title and script output, follow a link, navigate back, change zoom, then open and close a second tab.
+The native tests cover URL handling, Brave Search query escaping, history ordering, limits and deletion, tab cycling and zoom bounds. For a desktop smoke test, open a local HTML page served over HTTP, verify its title and script output, follow a link, navigate back, change zoom, then open and close a second tab. Restart with the same test profile and use Ctrl+H to find, reopen and clear the test pages.
 
 - `browser.blood` contains the window, tab lifecycle, navigation, shortcuts and optional instrumentation.
 - `desktop.blood` declares native library calls and callback signatures for Linux LP64.
+- `history.blood` manages the local history file for both platforms. `history_dialog.blood` implements the GTK dialog.
 - `main.blood` contains address classification, tab cycling and zoom rules.
 - `package.blood` defines the executable and link dependencies.

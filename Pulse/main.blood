@@ -13,6 +13,26 @@ fn classify(s: str) -> i32 {
     3
 }
 
+// Keep the original URL (including case and escapes). Check the raw
+// authority too, before a URL parser can normalize it.
+fn web_url(url: str) -> bool {
+    let parts = std.text.splitn(url, "://", 2)
+    if parts.len() != 2 { return false }
+    let scheme = std.text.ascii_lower_str(parts[0])
+    if scheme != "https" && scheme != "http" { return false }
+    let host = std.text.splitn(std.text.splitn(std.text.splitn(parts[1], "/", 2)[0], "?", 2)[0], "#", 2)[0]
+    if host.is_empty() || host.contains("@") || host.contains(" ") || host.contains("\\") { return false }
+    try {
+        let parsed = std.url.parse(url)?
+        return parsed.username().is_empty() && parsed.password().is_empty()
+    } catch { std.Malformed { .. } => { return false } }
+}
+
+fn search_url(s: str) -> str {
+    let query = "https://search.brave.com/search?q="
+    std.url.encode_component(mut query, s)
+    query
+}
 
 fn cycle(current: i32, count: i32, step: i32) -> i32 {
     if count <= 0 { return -1 }
@@ -33,6 +53,11 @@ test "routes" {
     assert classify("localhost:9000") == 4
     assert classify("file:///etc") == 0
     assert classify("blood language") == 3
+}
+
+test "Brave Search encodes a single query parameter" {
+    assert search_url("a + b&c") == "https://search.brave.com/search?q=a%20%2B%20b%26c"
+    assert search_url("č ž") == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
 }
 
 test "tabs and zoom" {

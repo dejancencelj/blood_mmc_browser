@@ -7,8 +7,21 @@ in znova zaženi Pulse.
 
 V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter.
 Pulse za običajne domene uporabi HTTPS, za localhost in 127.0.0.1 pa HTTP.
-Iskalni niz po potrditvi pošlje iskalniku DuckDuckGo. Podatki spletnih mest
+Iskalni niz po potrditvi pošlje iskalniku Brave Search. Podatki spletnih mest
 in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
+
+Zgodovina
+
+Klikni uro ob naslovni vrstici ali pritisni Ctrl+H. Vpiši del naslova
+strani ali URL-ja in odpri zadetek z dvoklikom ali gumbom Open.
+Pulse si za vse zavihke zapomni zadnjih 250 različnih spletnih naslovov.
+Ob ponovnem obisku se stran premakne na vrh seznama.
+
+URL-ji, vključno z iskalnimi nizi, naslovi strani in čas zadnjega obiska
+so shranjeni kot navadno besedilo v datoteki Pulse-History.tsv v mapi
+profila WebView2. Za izbris seznama izberi Clear history… in potrdi.
+Piškotki, predpomnilnik in zgodovina pomika nazaj ali naprej v odprtih
+zavihkih ostanejo nespremenjeni.
 
 Blokiranje oglasov
 
@@ -26,6 +39,7 @@ ne more vedno ločiti od vsebine.
 
 Bližnjice
   Ctrl+L                     Izberi naslov
+  Ctrl+H                     Odpri zgodovino
   Ctrl+T / Ctrl+W            Odpri ali zapri zavihek
   Ctrl+Tab / Ctrl+Shift+Tab  Naslednji ali prejšnji zavihek
   Alt+levo / Alt+desno       Nazaj ali naprej

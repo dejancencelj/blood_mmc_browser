@@ -10,13 +10,18 @@ std::string utf8(const wstring& text) {
     return bytes;
 }
 
-extern "C" void pulse_load(Browser* browser, const char* url) {
+wstring wide(const char* url) {
     int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, nullptr, 0);
-    if (!size) return;
+    if (!size) return {};
     wstring text(size, 0);
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, text.data(), size);
     text.pop_back();
-    browser->navigate(text);
+    return text;
+}
+
+extern "C" void pulse_load(Browser* browser, const char* url) {
+    auto text = wide(url);
+    if (!text.empty()) browser->navigate(text);
 }
 
 void timing(const char* label, Clock::time_point start) {
@@ -202,6 +207,15 @@ void Browser::events(Page page) {
                 auto url = readString([&](LPWSTR* s) { return v->get_Source(s); });
                 if (!tab->draft) tab->address = url;
                 if (!url.empty()) setAdSite(tab, url);
+                BOOL success = FALSE;
+                args->get_IsSuccess(&success);
+                int status = 0;
+                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> details;
+                if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&details)))) details->get_HttpStatusCode(&status);
+                if (success && (!status || (status >= 200 && status < 400))) {
+                    auto title = readString([&](LPWSTR* s) { return v->get_DocumentTitle(s); });
+                    historyWriteFailed = !pulse_record(historyPath.c_str(), utf8(url).c_str(), utf8(title).c_str());
+                }
                 update(tab);
             }
             return S_OK;
@@ -244,6 +258,7 @@ void Browser::action(Action op) {
     case NewTab: add(); return;
     case CloseTab: close(active); return;
     case ToggleAds: toggleAds(); return;
+    case History: showHistory(); return;
     case Next: case Previous:
         activate(tabs[pulse_cycle(index(active), count(), op == Next ? 1 : -1)]);
         return;

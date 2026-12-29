@@ -2,6 +2,12 @@
 
 Pulse je spletni brskalnik z zavihki. Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
 
+## Iskanje in zgodovina
+
+V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter. Pulse iskalni niz pošlje iskalniku **Brave Search**.
+
+S **Ctrl+H** ali klikom na uro odpri zgodovino vseh zavihkov. Poišči stran po naslovu ali URL-ju in jo odpri z dvoklikom ali gumbom **Open**. Pulse lokalno shrani zadnjih 250 različnih URL-jev, naslove strani in čas zadnjega obiska. Seznam ostane na voljo tudi po ponovnem zagonu. Z gumbom **Clear history…** in potrditvijo izbrišeš seznam. Piškotki, predpomnilnik in pomik nazaj ali naprej v odprtih zavihkih ostanejo nespremenjeni.
+
 ## Prva gradnja za Windows x64
 
 ### 1. Pripravi orodja
@@ -50,7 +56,7 @@ Za preverjanje končnega ZIP-a potrebuješ še [Python 3.10 ali novejši](https:
 pwsh -NoProfile -File .\windows\build.ps1 -Smoke
 ```
 
-[Preizkus](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom in lokalnim spletnim strežnikom. Preveri JavaScript, zgodovino, zavihke in blokiranje oglasov. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
+[Preizkus](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom in lokalnim spletnim strežnikom. Preveri JavaScript, zavihke, blokiranje oglasov, iskanje po zgodovini, ponovno odpiranje strani in brisanje seznama po ponovnem zagonu. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
 
 ## Pogoste težave
 

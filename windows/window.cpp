@@ -39,7 +39,7 @@ LRESULT CALLBACK editProc(HWND edit, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWO
         auto prev = SelectObject(dc, b->font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(149,157,175));
-        DrawTextW(dc, L"Search DuckDuckGo or enter a web address", -1, &rect,
+        DrawTextW(dc, L"Search with Brave or enter a web address", -1, &rect,
                   DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, prev);
         ReleaseDC(edit, dc);
@@ -53,6 +53,7 @@ Action shortcut(UINT key) {
         switch (key) {
         case 'A': return down(VK_SHIFT) ? ToggleAds : None;
         case 'L': return Address;
+        case 'H': return History;
         case 'T': return NewTab;
         case 'W': return CloseTab;
         case 'R': return Reload;
@@ -85,7 +86,7 @@ void Browser::layout() {
     width = rc.right;
     height = rc.bottom;
     int top = px(barHeight);
-    MoveWindow(edit, px(143), px(53), max(1, width - px(322)), px(22), TRUE);
+    MoveWindow(edit, px(143), px(53), max(1, width - px(362)), px(22), TRUE);
     RECT bounds{0, top, width, max(top, height)};
     for (auto& page : tabs)
         if (page->controller) page->controller->put_Bounds(bounds);
@@ -219,7 +220,7 @@ void Browser::paint(HDC dest) {
             g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
         }
         fill(bar, 0, 39, W+1, barHeight-39);
-        for (int x : {26, 64, 102, W-26})
+        for (int x : {26, 64, 102, W-180, W-26})
             if (abs(mx-x) <= 17 && my >= 47 && my <= 81)
                 fill(Color(66,71,84), x-17, 47, 34, 34, 8);
         auto arrow = [&](int x, int direction, bool enabled) {
@@ -242,10 +243,14 @@ void Browser::paint(HDC dest) {
         Pen plus(accent, 2.f);
         g.DrawLine(&plus, W-34,64,W-18,64);
         g.DrawLine(&plus, W-26,56,W-26,72);
+        Pen clockPen(ink, 1.7f);
+        g.DrawEllipse(&clockPen, W-189, 55, 18, 18);
+        g.DrawLine(&clockPen, W-180, 58, W-180, 64);
+        g.DrawLine(&clockPen, W-180, 64, W-175, 67);
         fill(GetFocus() == edit || !active->error.empty() ? accent : Color(57,62,75),
-             126, 46, W-290, 36, 18);
-        fill(Color(20,22,28), 127, 47, W-292, 34, 17);
-        if (active->loading) fill(accent, 143, 80, (W-324)/3, 2, 1);
+             126, 46, W-330, 36, 18);
+        fill(Color(20,22,28), 127, 47, W-332, 34, 17);
+        if (active->loading) fill(accent, 143, 80, (W-364)/3, 2, 1);
         const int ax = W-156;
         const bool available = !active->home && active->filterReady && !active->site.empty();
         const bool enabled = available && active->blockAds;
@@ -276,7 +281,7 @@ void Browser::paint(HDC dest) {
             Point points[] = {{x,y+3},{x+12,y+3},{x+20,y-16},{x+32,y+18},{x+40,y+3},{x+52,y+3}};
             g.DrawLines(&pulse, points, 6);
             text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
-            text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + W   Close tab" : active->error,
+            text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : active->error,
                  active->error.empty() ? muted : accent, 10, y+41, W-20, 32, 14);
         }
     }
@@ -383,7 +388,8 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
             else if (abs(x-102) <= 17) action(active->loading ? Stop : Reload);
             else if (abs(x-(strip.width-26)) <= 17) action(NewTab);
             else if (x >= strip.width-156 && x < strip.width-50) action(ToggleAds);
-            else if (x >= 126 && x <= strip.width-164) selectAddress();
+            else if (abs(x-(strip.width-180)) <= 17) action(History);
+            else if (x >= 126 && x <= strip.width-204) selectAddress();
         }
         return 0;
     }
@@ -450,11 +456,12 @@ static void runWindow() {
         return;
     }
     app.profile = wstring(base) + L"\\Pulse\\WebView2";
-    // Keep site exceptions in the same profile, including isolated test runs.
+    // Keep all local data in the same profile, including isolated test runs.
     wchar_t overrideDir[32768];
     DWORD length = GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", overrideDir, 32768);
-    app.adSettings = (length && length < 32768 ? wstring(overrideDir) : app.profile) +
-                     L"\\Pulse-AdBlock.ini";
+    if (length && length < 32768) app.profile = overrideDir;
+    app.adSettings = app.profile + L"\\Pulse-AdBlock.ini";
+    app.historyPath = utf8(app.profile + L"\\Pulse-History.tsv");
     WNDCLASSW wc{};
     wc.lpszClassName = L"PulseBrowser";
     wc.lpfnWndProc = Browser::dispatch;

@@ -1,0 +1,89 @@
+namespace pulse
+
+const HISTORY_LIMIT: u64 = 250
+
+struct Visit {
+    url: str
+    title: str
+    when: str
+}
+
+fn history_url(url: str) -> bool {
+    url.len() <= 8192 && !url.contains("\n") && !url.contains("\r") &&
+        !url.contains("\t") && !url.contains("\x00") && web_url(url)
+}
+
+// One UTF-8 line per page, newest first. Never interpret file contents
+// as search terms, markup or commands, even after an external edit.
+fn read_history(path: str) -> Vec<Visit> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let visits = Vec.new()
+    if !std.sys.Fs.exists(path)? { return visits }
+    let contents = std.sys.Fs.read_regular_bounded(path, HISTORY_LIMIT * (8192 + 1024 + 32 + 3))?.to_str()?
+    for line in contents.split("\n") {
+        if line.is_empty() || line.contains("\r") || line.contains("\x00") { continue }
+        let fields = std.text.splitn(line, "\t", 3)
+        if fields.len() != 3 || fields[1].len() > 32 || fields[2].len() > 1024 ||
+           fields[2].contains("\t") || !history_url(fields[0]) { continue }
+        visits.push(Visit { url: fields[0].clone(), when: fields[1].clone(), title: fields[2].clone() })
+        if visits.len() == HISTORY_LIMIT { break }
+    }
+    visits
+}
+
+fn history_title(title: str) -> str {
+    if title.len() > 1024 || title.contains("\x00") { return "" }
+    std.text.join(std.text.split_whitespace(title), " ")
+}
+
+fn save_visit(path: str, url: str, title: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    if !history_url(url) { return }
+    let now = std.sys.Clock.wall()
+    let stamp = std.time.format_civil(std.time.local(now) ?? std.time.utc(now), "%Y-%m-%d %H:%M")
+    let name = history_title(title)
+    let data = "$url\t$stamp\t$name\n"
+    let count = 1u64
+    for old in read_history(path)? {
+        if old.url == url { continue }
+        data.push("${old.url}\t${old.when}\t${old.title}\n")
+        count += 1
+        if count == HISTORY_LIMIT { break }
+    }
+    std.sys.Fs.write_atomic(path, data)?
+}
+
+fn clear_history(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
+
+test "recent pages move to the front and can be cleared" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let file = "history.tsv"
+        assert read_history(file)?.is_empty()
+        save_visit(file, "https://example.org/a", "First")?
+        save_visit(file, "https://example.org/b", "Second")?
+        save_visit(file, "https://example.org/a", "Živjo\n\tsvet")?
+        save_visit(file, "https://user:pass@example.org", "Private")?
+        save_visit(file, "https://example.org/\nhttps://example.net", "Bad")?
+        save_visit(file, "about:blank", "Blank")?
+        let rows = read_history(file)?
+        assert rows.len() == 2
+        assert rows[0].url == "https://example.org/a"
+        assert rows[0].title == "Živjo svet"
+        assert rows[1].title == "Second"
+        clear_history(file)?
+        assert read_history(file)?.is_empty()
+    }
+}
+
+test "ignore unsafe rows and evict the oldest page" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let data = "javascript:alert(1)\ttime\tBad\nmissing fields\nhttps://example.net\ttime\tbad\tfield\n"
+        for i in 0..HISTORY_LIMIT { data.push("https://example.org/$i\ttime\tPage\n") }
+        std.sys.write_text("test.tsv", data)?
+        save_visit("test.tsv", "https://example.org/new", "New")?
+        let rows = read_history("test.tsv")?
+        assert rows.len() == HISTORY_LIMIT
+        assert rows[0].title == "New"
+        assert rows[HISTORY_LIMIT - 1].url == "https://example.org/248"
+    }
+}

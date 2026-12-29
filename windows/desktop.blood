@@ -5,6 +5,7 @@ namespace pulse
 extern service Ui {
     fn run() = "pulse_run"
     fn load(window: u64, url: std.ffi.CStr) = "pulse_load"
+    fn history_row(list: u64, url: std.ffi.CStr, title: std.ffi.CStr, stamp: std.ffi.CStr) = "pulse_history_row"
 }
 
 pub fn main() {
@@ -21,29 +22,10 @@ pub fn change_zoom(level: i32, delta: i32) -> i32 {
     zoom(level, delta)
 }
 
-// Keep the original URL (including case and escapes) for WebView2. Check
-// the raw authority too, before a URL parser can normalize it.
-fn web_url(url: str) -> bool {
-    let parts = std.text.splitn(url, "://", 2)
-    if parts.len() != 2 { return false }
-    let scheme = std.text.ascii_lower_str(parts[0])
-    if scheme != "https" && scheme != "http" { return false }
-    let host = std.text.splitn(std.text.splitn(std.text.splitn(parts[1], "/", 2)[0], "?", 2)[0], "#", 2)[0]
-    if host.is_empty() || host.contains("@") || host.contains(" ") || host.contains("\\") { return false }
-    try {
-        let parsed = std.url.parse(url)?
-        return parsed.username().is_empty() && parsed.password().is_empty()
-    } catch { std.Malformed { .. } => { return false } }
-}
-
 fn destination(s: str) -> str {
     let mode = classify(std.text.ascii_lower_str(s))
     if mode == 0 { return "" }
-    if mode == 3 {
-        let query = "https://duckduckgo.com/?q="
-        std.url.encode_component(mut query, s)
-        return query
-    }
+    if mode == 3 { return search_url(s) }
     let url = if mode == 2 { "https://$s" } else if mode == 4 { "http://$s" } else { s.clone() }
     if !web_url(url) { return "" }
     url
@@ -69,11 +51,53 @@ pub fn allowed(input: std.ffi.CStr) -> i32 {
     0
 }
 
+@c_fn("pulse_record")
+pub fn record(path: std.ffi.CStr, url: std.ffi.CStr, title: std.ffi.CStr) -> i32 {
+    provide { std.sys.SystemFs, std.sys.Clock.Live } {
+        try {
+            save_visit(path.to_str()?, url.to_str()?, title.to_str()?)?
+            return 1
+        } catch {
+            std.Malformed { .. } => { return 0 },
+            std.sys.IoError { .. } => { return 0 },
+        }
+    }
+}
+
+@c_fn("pulse_history")
+pub fn history(list: u64, path: std.ffi.CStr) -> i32 {
+    provide { Ui, std.sys.SystemFs, std.mem.Arena } {
+        try {
+            for row in read_history(path.to_str()?)? {
+                Ui.history_row(list, std.ffi.CStr.from_str(row.url)?, std.ffi.CStr.from_str(row.title)?,
+                    std.ffi.CStr.from_str(row.when)?)
+            }
+            return 1
+        } catch {
+            std.Malformed { .. } => { return 0 },
+            std.sys.IoError { .. } => { return 0 },
+        }
+    }
+}
+
+@c_fn("pulse_clear_history")
+pub fn clear(path: std.ffi.CStr) -> i32 {
+    provide { std.sys.SystemFs } {
+        try {
+            clear_history(path.to_str()?)?
+            return 1
+        } catch {
+            std.Malformed { .. } => { return 0 },
+            std.sys.IoError { .. } => { return 0 },
+        }
+    }
+}
+
 test "parse destinations and encode search terms" {
     assert destination("HTTPS://example.org/Mixed") == "HTTPS://example.org/Mixed"
     assert destination("localhost:8787/test") == "http://localhost:8787/test"
     assert destination("example.org") == "https://example.org"
-    assert destination("a + b&c") == "https://duckduckgo.com/?q=a%20%2B%20b%26c"
+    assert destination("a + b&c") == "https://search.brave.com/search?q=a%20%2B%20b%26c"
     assert destination("https://user:pass@example.org") == ""
     assert destination("https:///path") == ""
     assert destination("file:///etc/passwd") == ""
@@ -81,7 +105,7 @@ test "parse destinations and encode search terms" {
 }
 
 test "unicode search, local paths and invalid authorities" {
-    assert destination("č ž") == "https://duckduckgo.com/?q=%C4%8D%20%C5%BE"
+    assert destination("č ž") == "https://search.brave.com/search?q=%C4%8D%20%C5%BE"
     assert destination("127.0.0.1:8000/a?b=@") == "http://127.0.0.1:8000/a?b=@"
     assert destination("http://@example.org") == ""
     assert destination("http://:80/") == ""

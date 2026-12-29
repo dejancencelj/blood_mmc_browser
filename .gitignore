@@ -20,6 +20,8 @@
 *.WebView2/
 WebView2/
 Pulse-AdBlock.ini
+Pulse-History.tsv
+history.tsv
 
 # Local configuration and signing keys
 .env
