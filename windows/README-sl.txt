@@ -23,6 +23,30 @@ profila WebView2. Za izbris seznama izberi Clear history… in potrdi.
 Piškotki, predpomnilnik in zgodovina pomika nazaj ali naprej v odprtih
 zavihkih ostanejo nespremenjeni.
 
+Upravitelj gesel
+
+Klikni ključ ali pritisni Ctrl+Shift+P. Ob prvi uporabi izberi edinstveno
+glavno geslo z vsaj 15 znaki in ga potrdi. Če ga pozabiš, trezorja ne bo
+mogoče obnoviti. Vnesi spletno mesto, uporabniško ime in geslo ter klikni
+Save. Pulse gesel ne zajema iz spletnih obrazcev. Za prikaz gesla izberi
+račun in Show for 15 s. Lock takoj zaklene trezor. Ta se sam zaklene tudi
+ob zaprtju okna ali dve minuti po odklepu.
+
+Po 90 dneh od shranitve Pulse izbriše geslo iz trezorja. Sedem dni pred
+iztekom te začne opozarjati ob zagonu in nato vsakih 24 ur. Geslo najprej
+spremeni na spletnem mestu. Nato izberi račun v Pulse, vpiši novo geslo
+in izberi Replace. Če geslo poteče, ga bo morda treba ponastaviti na
+spletnem mestu. Oznaka računa ostane za opomnik do zamenjave gesla ali
+izbrisa računa z Delete… v trezorju.
+
+Pulse rok preveri ob zagonu, vsako minuto in pred prikazom gesla. Če je
+zaprt, pretečena gesla izbriše ob naslednjem zagonu. To ne spremeni gesel
+na spletnih mestih in ne izbriše zunanjih varnostnih kopij.
+
+Datoteka Pulse-Vault.db v mapi profila WebView2 vsebuje šifrirane podatke
+o računih in geslih. Čas shranitve je viden tudi pri zaklenjenem trezorju.
+Trezor še ni bil neodvisno varnostno pregledan.
+
 Blokiranje oglasov
 
 AdBlock je privzeto vklopljen. Številka ob ščitu desno od naslovne vrstice
@@ -40,6 +64,7 @@ ne more vedno ločiti od vsebine.
 Bližnjice
   Ctrl+L                     Izberi naslov
   Ctrl+H                     Odpri zgodovino
+  Ctrl+Shift+P               Odpri upravitelja gesel
   Ctrl+T / Ctrl+W            Odpri ali zapri zavihek
   Ctrl+Tab / Ctrl+Shift+Tab  Naslednji ali prejšnji zavihek
   Alt+levo / Alt+desno       Nazaj ali naprej

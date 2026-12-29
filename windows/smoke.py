@@ -147,6 +147,60 @@ def smoke(exe, base, profile, restart=False):
             results = wait("history list", lambda: user.GetDlgItem(window, 102))
             return window, lambda: user.SendMessageW(results, 0x1004, 0, 0)  # LVM_GETITEMCOUNT
 
+        def vault_test():
+            # Only synthetic credentials in this isolated, disposable profile.
+            master = "Smoke test master 548!č"
+            password = "Synthetic secret 1786"
+            click(width-218, 64)
+            vault = wait("password dialog", lambda: find("#32770", "Passwords – Pulse"))
+            def field(index):
+                return user.GetDlgItem(vault, index)
+            def command(index):
+                user.PostMessageW(vault, 0x111, index, 0)
+            def status(index):
+                buf = c.create_unicode_buffer(256)
+                user.SendMessageW(field(index), 0xD, len(buf), c.addressof(buf))
+                return buf.value
+            wait("master field", lambda: field(201))
+            if restart:
+                type_address("wrong password for test", field(201))
+                command(1)
+                wait("incorrect master rejected", lambda: "Wrong master" in status(211))
+            else:
+                type_address(master, field(202))
+            type_address(master, field(201))
+            command(1)
+            # The list is created before the input controls and the first refresh.
+            # Wait for the final status so refresh cannot erase our synthetic input.
+            wait("unlocked vault", lambda: field(211) and status(211).startswith("New account."))
+            listing = field(203)
+            if not restart:
+                for i, text in enumerate(("accounts.example.test", "Test User č", password), 204):
+                    type_address(text, field(i))
+                command(1)
+            wait("one saved login", lambda: user.SendMessageW(listing, 0x18B, 0, 0) == 1)
+            user.SendMessageW(listing, 0x186, 0, 0)
+            command(203 | (1 << 16))
+            command(208)
+            wait("explicit password reveal", lambda: status(210) == password)
+            if restart:
+                command(209)
+                confirm = wait("confirm deletion", lambda: find("#32770", "Delete account"))
+                user.PostMessageW(confirm, 0x111, 6, 0)
+                wait("login removed", lambda: user.SendMessageW(listing, 0x18B, 0, 0) == 0)
+            else:
+                user.PostMessageW(vault, 6, 0, 0)  # WM_ACTIVATE / WA_INACTIVE
+                wait("hide when inactive", lambda: not status(210))
+            command(2)
+            wait("lock vault", lambda: not find("#32770", "Passwords – Pulse"))
+            contents = (Path(profile) / "Pulse-Vault.db").read_bytes()
+            for value in (master, password, "accounts.example.test", "Test User č"):
+                if value.encode() in contents or value.encode("utf-16-le") in contents:
+                    raise RuntimeError("Plaintext in vault")
+            print("PASS encrypted storage")
+
+        vault_test()
+
         if restart:
             window, count = open_history()
             wait("history across restarts", lambda: count() == len(history()) >= 3)

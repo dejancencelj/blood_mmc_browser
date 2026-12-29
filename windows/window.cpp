@@ -54,6 +54,7 @@ Action shortcut(UINT key) {
         case 'A': return down(VK_SHIFT) ? ToggleAds : None;
         case 'L': return Address;
         case 'H': return History;
+        case 'P': return down(VK_SHIFT) ? Passwords : None;
         case 'T': return NewTab;
         case 'W': return CloseTab;
         case 'R': return Reload;
@@ -86,7 +87,7 @@ void Browser::layout() {
     width = rc.right;
     height = rc.bottom;
     int top = px(barHeight);
-    MoveWindow(edit, px(143), px(53), max(1, width - px(362)), px(22), TRUE);
+    MoveWindow(edit, px(143), px(53), max(1, width - px(400)), px(22), TRUE);
     RECT bounds{0, top, width, max(top, height)};
     for (auto& page : tabs)
         if (page->controller) page->controller->put_Bounds(bounds);
@@ -220,7 +221,7 @@ void Browser::paint(HDC dest) {
             g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
         }
         fill(bar, 0, 39, W+1, barHeight-39);
-        for (int x : {26, 64, 102, W-180, W-26})
+        for (int x : {26, 64, 102, W-218, W-180, W-26})
             if (abs(mx-x) <= 17 && my >= 47 && my <= 81)
                 fill(Color(66,71,84), x-17, 47, 34, 34, 8);
         auto arrow = [&](int x, int direction, bool enabled) {
@@ -247,10 +248,16 @@ void Browser::paint(HDC dest) {
         g.DrawEllipse(&clockPen, W-189, 55, 18, 18);
         g.DrawLine(&clockPen, W-180, 58, W-180, 64);
         g.DrawLine(&clockPen, W-180, 64, W-175, 67);
+        Pen keyPen(vaultState ? accent : ink, 1.8f);
+        g.DrawEllipse(&keyPen, W-228, 59, 10, 10);
+        g.DrawLine(&keyPen, W-218, 64, W-208, 64);
+        g.DrawLine(&keyPen, W-209, 64, W-209, 69);
+        g.DrawLine(&keyPen, W-213, 64, W-213, 67);
+        if (vaultState) text(L"!", accent, W-214, 45, 12, 16, 13, true, true);
         fill(GetFocus() == edit || !active->error.empty() ? accent : Color(57,62,75),
-             126, 46, W-330, 36, 18);
-        fill(Color(20,22,28), 127, 47, W-332, 34, 17);
-        if (active->loading) fill(accent, 143, 80, (W-364)/3, 2, 1);
+             126, 46, W-368, 36, 18);
+        fill(Color(20,22,28), 127, 47, W-370, 34, 17);
+        if (active->loading) fill(accent, 143, 80, (W-402)/3, 2, 1);
         const int ax = W-156;
         const bool available = !active->home && active->filterReady && !active->site.empty();
         const bool enabled = available && active->blockAds;
@@ -283,6 +290,7 @@ void Browser::paint(HDC dest) {
             text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
             text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : active->error,
                  active->error.empty() ? muted : accent, 10, y+41, W-20, 32, 14);
+            text(L"Ctrl + Shift + P   Passwords", muted, 10, y+75, W-20, 25, 14);
         }
     }
     BitBlt(dest, 0, 0, width, h, dc, 0, 0, SRCCOPY);
@@ -321,6 +329,7 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         SendMessageW(edit, EM_SETLIMITTEXT, 65535, 0);
         setFont();
         add();
+        SetTimer(window, VaultTimer, 1000, nullptr);
         return 0;
     }
     case WM_COMMAND:
@@ -334,6 +343,10 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         SetBkColor((HDC)w, RGB(20,22,28));
         return (LRESULT)field;
     case WM_TIMER:
+        if (w == VaultTimer) {
+            SetTimer(window, VaultTimer, 60000, nullptr);
+            checkPasswords();
+        }
         if (w == WarmTimer) {
             KillTimer(window, WarmTimer);
             auto page = warm.lock();
@@ -389,7 +402,8 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
             else if (abs(x-(strip.width-26)) <= 17) action(NewTab);
             else if (x >= strip.width-156 && x < strip.width-50) action(ToggleAds);
             else if (abs(x-(strip.width-180)) <= 17) action(History);
-            else if (x >= 126 && x <= strip.width-204) selectAddress();
+            else if (abs(x-(strip.width-218)) <= 17) action(Passwords);
+            else if (x >= 126 && x <= strip.width-242) selectAddress();
         }
         return 0;
     }
@@ -437,6 +451,7 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_DESTROY:
+        KillTimer(window, VaultTimer);
         KillTimer(window, WarmTimer);
         pressed.reset();
         active.reset();
@@ -462,6 +477,7 @@ static void runWindow() {
     if (length && length < 32768) app.profile = overrideDir;
     app.adSettings = app.profile + L"\\Pulse-AdBlock.ini";
     app.historyPath = utf8(app.profile + L"\\Pulse-History.tsv");
+    app.vaultPath = app.profile + L"\\Pulse-Vault.db";
     WNDCLASSW wc{};
     wc.lpszClassName = L"PulseBrowser";
     wc.lpfnWndProc = Browser::dispatch;

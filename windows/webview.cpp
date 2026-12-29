@@ -145,6 +145,10 @@ void Browser::events(Page page) {
     // so closing a tab also releases the controller and all its event handlers.
     std::weak_ptr<Tab> weak = page;
     auto view = page->view.Get();
+    ComPtr<ICoreWebView2Settings> settings;
+    ComPtr<ICoreWebView2Settings4> passwordSettings;
+    if (SUCCEEDED(view->get_Settings(&settings)) && SUCCEEDED(settings.As(&passwordSettings)))
+        passwordSettings->put_IsPasswordAutosaveEnabled(FALSE);
     EventRegistrationToken token{};
     installAdBlock(page);
     view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
@@ -259,6 +263,7 @@ void Browser::action(Action op) {
     case CloseTab: close(active); return;
     case ToggleAds: toggleAds(); return;
     case History: showHistory(); return;
+    case Passwords: showPasswords(); return;
     case Next: case Previous:
         activate(tabs[pulse_cycle(index(active), count(), op == Next ? 1 : -1)]);
         return;

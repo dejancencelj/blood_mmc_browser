@@ -21,6 +21,7 @@
 WebView2/
 Pulse-AdBlock.ini
 Pulse-History.tsv
+Pulse-Vault.db*
 history.tsv
 
 # Local configuration and signing keys

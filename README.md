@@ -8,6 +8,16 @@ V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter. Puls
 
 S **Ctrl+H** ali klikom na uro odpri zgodovino vseh zavihkov. Poišči stran po naslovu ali URL-ju in jo odpri z dvoklikom ali gumbom **Open**. Pulse lokalno shrani zadnjih 250 različnih URL-jev, naslove strani in čas zadnjega obiska. Seznam ostane na voljo tudi po ponovnem zagonu. Z gumbom **Clear history…** in potrditvijo izbrišeš seznam. Piškotki, predpomnilnik in pomik nazaj ali naprej v odprtih zavihkih ostanejo nespremenjeni.
 
+## Upravitelj gesel
+
+Odpri ga s **Ctrl+Shift+P**, klikom na ključ v Windows ali gumbom **Keys** v Linuxu. Ob prvi uporabi dvakrat vpiši edinstveno glavno geslo z vsaj 15 znaki. **Pozabljenega glavnega gesla ni mogoče obnoviti.** Za nov račun vpiši spletno mesto, uporabniško ime in geslo ter izberi **Save**. Pulse gesel ne zajema iz obrazcev. Geslo izbranega računa lahko prikažeš za 15 sekund. Trezor se zaklene ob zaprtju okna ali dve minuti po odklepu.
+
+**Po 90 dneh bo shranjeno geslo izbrisano.** Sedem dni prej se začnejo opomniki ob zagonu in nato vsakih 24 ur. Najprej spremeni geslo na spletnem mestu. Nato v trezorju izberi račun, vpiši novo geslo in klikni **Replace**. Če geslo že poteče, bo morda potrebna ponastavitev na spletnem mestu. Šifrirani podatki računa ostanejo za opomnik, dokler ne vneseš novega gesla ali z **Delete…** odstraniš računa.
+
+Rok za vsako geslo se šteje od shranitve po sistemski uri. Pulse preverja rok ob zagonu, vsako minuto in pred prikazom gesla. Če brskalnik ni zagnan, pretečena gesla odstrani ob naslednjem zagonu. To velja za aktivno zbirko in ne posega v zunanje varnostne kopije ali obstoječa gesla v drugih upraviteljih.
+
+Trezor je v datoteki `Pulse-Vault.db` v mapi profila WebView2 oziroma v `$XDG_DATA_HOME/pulse` na Linuxu. [Skupna koda](Pulse/vault.c) uporablja knjižnico libsodium za [izpeljavo ključa z Argon2id](https://doc.libsodium.org/password_hashing/default_phf) in [šifriranje s preverjanjem pristnosti XChaCha20-Poly1305](https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction). Zbirka SQLite vsebuje šifrirana spletna mesta, uporabniška imena in gesla. Čas shranitve in stanje poteka sta vidna tudi pri zaklenjenem trezorju. Trezor še ni bil neodvisno varnostno pregledan.
+
 ## Prva gradnja za Windows x64
 
 ### 1. Pripravi orodja
@@ -34,7 +44,7 @@ Set-Location .\blood_mmc_browser
 pwsh -NoProfile -File .\windows\build.ps1
 ```
 
-Ob prvi gradnji [skripta](windows/build.ps1) prenese približno 490 MB orodij in knjižnic. V mapo `build\` razširi Blood 0.0.26, LLVM 19.1.7 in WebView2 SDK. Pred razširitvijo preveri kontrolne vsote SHA-256. Pri naslednjih gradnjah že prenesena orodja uporabi znova.
+Ob prvi gradnji [skripta](windows/build.ps1) prenese približno 535 MB orodij in knjižnic. V mapo `build\` razširi Blood 0.0.26, LLVM 19.1.7, libsodium 1.0.23 in WebView2 SDK. Pred razširitvijo preveri kontrolne vsote SHA-256. Pri naslednjih gradnjah že prenesena orodja uporabi znova.
 
 Skripta samodejno izvede `blood check`, `blood lint` in `blood test`. Po uspešni gradnji izpiše poti in kontrolni vsoti za `Pulse.exe` in `Pulse-windows-x64.zip`.
 
@@ -56,7 +66,7 @@ Za preverjanje končnega ZIP-a potrebuješ še [Python 3.10 ali novejši](https:
 pwsh -NoProfile -File .\windows\build.ps1 -Smoke
 ```
 
-[Preizkus](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom in lokalnim spletnim strežnikom. Preveri JavaScript, zavihke, blokiranje oglasov, iskanje po zgodovini, ponovno odpiranje strani in brisanje seznama po ponovnem zagonu. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
+Možnost `-Smoke` zažene [preizkus trezorja s simulirano uro](tests/vault_test.c). Nato [preizkus brskalnika](windows/smoke.py) zažene program iz razpakiranega ZIP-a z začasnim profilom, izmišljenimi gesli in lokalnim spletnim strežnikom. Preveri gesla, JavaScript, zavihke, blokiranje oglasov in zgodovino po ponovnem zagonu. Zadnja vrstica uspešnega preizkusa je `PASS clean exit`.
 
 ## Pogoste težave
 

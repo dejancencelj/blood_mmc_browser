@@ -20,6 +20,13 @@ function Get-PulseDependency($name, $url, $hash) {
     return $file
 }
 
+$sodium = Get-PulseDependency 'libsodium-1.0.23.zip' 'https://download.libsodium.org/libsodium/releases/libsodium-1.0.23-msvc.zip' '99500269599821142EC2391EE5B455C3B2A376B22A8230A5BA7E0DA5443E5669'
+$sodiumDir = "$build\sodium-1.0.23\libsodium"
+if (!(Test-Path "$sodiumDir\x64\Release\v143\static\libsodium.lib")) {
+    Expand-Archive -LiteralPath $sodium -DestinationPath "$build\sodium-1.0.23" -Force
+}
+$license = Get-PulseDependency 'sodium-LICENSE.txt' 'https://raw.githubusercontent.com/jedisct1/libsodium/1.0.23-RELEASE/LICENSE' '508A76D186356C0DD807A670EF510964F8724557024796A2C426C6C0E19AB683'
+Copy-Item -LiteralPath $license -Destination "$out\licenses"
 if (!(Test-Path "$build\blood\bin\blood.exe")) {
     $file = Get-PulseDependency 'blood.zip' 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' '99CE754484151E748BB0A02D67C5E2889C25BA56F1B1A805A28BC4D96D3F3CBB'
     Expand-Archive -LiteralPath $file -DestinationPath "$build\blood" -Force
@@ -51,6 +58,7 @@ $env:BLOOD_CPU = 'x86-64'
 # Blood requires its cache outside the Git checkout. Keep its default or the user's override.
 Copy-Item -LiteralPath "$root\Pulse\main.blood", "$root\Pulse\history.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
 Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
+Copy-Item -LiteralPath "$sodiumDir\x64\Release\v143\static\libsodium.lib" -Destination "$project\lib"
 
 # Keep the network filter available when Pulse.exe is copied on its own.
 [string[]]$domains = Get-Content -LiteralPath "$PSScriptRoot\ad-domains.txt","$PSScriptRoot\desktop-ads.txt"
@@ -60,9 +68,17 @@ $domains | ForEach-Object { 'L"' + $_ + '",' } | Set-Content -Encoding ascii "$p
 
 Push-Location $project
 try {
-    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp"
+    cl.exe /nologo /MT /c /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC "/I$sodiumDir\include" "$root\Pulse\vault.c"
+    if ($LASTEXITCODE) { throw 'Vault compilation failed' }
+    if ($Smoke) {
+        cl.exe /nologo /MT /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC /DPULSE_VAULT_TEST "/I$sodiumDir\include" "/I$root\Pulse" "$root\tests\vault_test.c" "$root\Pulse\vault.c" /Fo"$build\" /Fe"$build\vault_test.exe" lib\libsodium.lib winsqlite3.lib bcrypt.lib advapi32.lib
+        if ($LASTEXITCODE) { throw 'Vault test compilation failed' }
+        & "$build\vault_test.exe" "$build\vault-test-$([guid]::NewGuid()).db"
+        if ($LASTEXITCODE) { throw 'Vault tests failed' }
+    }
+    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$root\Pulse" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp" "$PSScriptRoot\passwords.cpp"
     if ($LASTEXITCODE) { throw 'Native compilation failed' }
-    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj
+    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj vault.obj passwords.obj
     if ($LASTEXITCODE) { throw 'Native library failed' }
     blood check
     if ($LASTEXITCODE) { throw 'Blood check failed' }

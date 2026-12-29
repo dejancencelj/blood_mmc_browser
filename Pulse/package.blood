@@ -4,6 +4,9 @@ Package {
     entry: "pulse.main"
     ffi: Ffi {
         symbols: ["pulse_*", "gtk_*", "g_*", "gdk_*", "webkit_*", "puts", "fflush", "strlen"]
-        linux: Link { libs: ["gtk-3", "gdk-3", "gobject-2.0", "glib-2.0", "webkit2gtk-4.1"] }
+        linux: Link {
+            c_sources: ["vault.c"]
+            libs: ["gtk-3", "gdk-3", "gobject-2.0", "glib-2.0", "webkit2gtk-4.1", "sodium", "sqlite3"]
+        }
     }
 }

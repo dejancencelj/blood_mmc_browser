@@ -31,6 +31,11 @@ extern service Ui {
     fn width(w: u64, n: i32) = "gtk_label_set_width_chars"
     fn align(w: u64, x: f32) = "gtk_label_set_xalign"
     fn entry() -> u64 = "gtk_entry_new"
+    fn unmasked(entry: u64, show: i32) = "gtk_entry_set_visibility"
+    fn purpose(entry: u64, purpose: i32) = "gtk_entry_set_input_purpose"
+    fn editable(entry: u64, edit: i32) = "gtk_editable_set_editable"
+    fn active_window(window: u64) -> i32 = "gtk_window_is_active"
+    fn button_label(button: u64, label: std.ffi.CStr) = "gtk_button_set_label"
     fn activate_default(entry: u64, active: i32) = "gtk_entry_set_activates_default"
     fn hint(w: u64, text: std.ffi.CStr) = "gtk_entry_set_placeholder_text"
     fn text(w: u64) -> std.ffi.CStr = "gtk_entry_get_text"
@@ -76,6 +81,26 @@ extern service Ui {
     fn get(w: u64, key: std.ffi.CStr) -> u64 = "g_object_get_data"
     fn retain(obj: u64) -> u64 = "g_object_ref"
     fn delay(ms: u32, cb: u64, obj: u64) -> u32 = "g_timeout_add"
+    fn cancel_timer(id: u32) -> i32 = "g_source_remove"
+    fn pending_passwords(path: std.ffi.CStr) -> i32 = "pulse_vault_pending"
+    fn vault_open(path: std.ffi.CStr) -> u64 = "pulse_vault_open"
+    fn vault_new(v: u64) -> i32 = "pulse_vault_new"
+    fn unlock(v: u64, key: std.ffi.CStr, confirm: std.ffi.CStr) -> i32 = "pulse_vault_unlock"
+    fn refresh_vault(v: u64) -> i32 = "pulse_vault_refresh"
+    fn account_site(v: u64, i: i32) -> std.ffi.CStr = "pulse_vault_site"
+    fn account_user(v: u64, i: i32) -> std.ffi.CStr = "pulse_vault_user"
+    fn remaining(v: u64, i: i32) -> i32 = "pulse_vault_days"
+    fn store_login(v: u64, i: i32, site: std.ffi.CStr, user: std.ffi.CStr, password: std.ffi.CStr) -> i32 = "pulse_vault_save"
+    fn remove_login(v: u64, i: i32) -> i32 = "pulse_vault_remove"
+    fn reveal(v: u64, i: i32) -> Option<std.ffi.CStr> = "pulse_vault_reveal"
+    fn hide_secret(v: u64) = "pulse_vault_hide"
+    fn lock_vault(v: u64) = "pulse_vault_close"
+    @c_symbol("pulse_vault_tick")
+    fn lock_cb() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("pulse_reminders")
+    fn reminders_cb() -> std.ffi.CFn<fn(u64) -> i32>
+    @c_symbol("pulse_account")
+    fn account_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("pulse_prepare")
     fn prepare_cb() -> std.ffi.CFn<fn(u64) -> i32>
     fn unref(obj: u64) = "g_object_unref"

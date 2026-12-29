@@ -12,6 +12,7 @@ const OUT: u64 = 9
 const RESET: u64 = 10
 const PREPARE: u64 = 11
 const HISTORY: u64 = 12
+const PASSWORDS: u64 = 13
 
 fn control(page: u64, bar: u64, icon: std.ffi.CStr, hint: std.ffi.CStr, action: u64) -> u64 needs { Ui } {
     let b = Ui.button(icon)
@@ -58,6 +59,9 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     Ui.pack(bar, entry, 1, 1, 6)
     listen(entry, c"activate", Ui.action_cb().raw(), GO)
     listen(entry, c"changed", Ui.action_cb().raw(), PREPARE)
+    let keys = control(page, bar, c"Keys", c"Passwords (Ctrl+Shift+P)", PASSWORDS)
+    Ui.put(page, c"keys", keys)
+    if Ui.get(book, c"warning") != 0 { Ui.button_label(keys, c"Keys !") }
     let _history = control(page, bar, c"◷", c"History (Ctrl+H)", HISTORY)
     let add = control(page, bar, c"+", c"New tab (Ctrl+T)", NEW)
     Ui.name(add, c"new")
@@ -172,6 +176,13 @@ fn navigate(page: u64, input: str) needs { Ui, std.mem.Arena } fails { std.Malfo
 
 fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
     let book = Ui.parent(page)
+    if op == PASSWORDS {
+        provide { std.mem.Arena } {
+            try { show_passwords(book)? }
+            catch { std.Malformed { .. } => vault_notice(Ui.top(book), c"Invalid vault data.") }
+        }
+        return
+    }
     if op == HISTORY {
         provide { std.mem.Arena } {
             try { show_history(page)? }
@@ -244,6 +255,7 @@ fn handle_shortcut(event: u64, book: u64) -> i32 needs { Ui, std.sys.Fs } {
     if (mods & 4) != 0 {
         if k == 108 { address(page) }
         else if k == 104 { perform(page, HISTORY) }
+        else if (k == 80 || k == 112) && (mods & 1) != 0 { perform(page, PASSWORDS) }
         else if k == 116 { perform(page, NEW) }
         else if k == 119 { perform(page, CLOSE) }
         else if k == 114 { perform(page, RELOAD) }
@@ -309,6 +321,8 @@ pub fn main() {
         let page = new_tab(book)
         Ui.show(window)
         address(page)
+        let _timer = Ui.delay(60000, Ui.reminders_cb().raw(), book)
+        let _state = reminders(book)
         Ui.run()
     }
 }

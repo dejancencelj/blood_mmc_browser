@@ -1,12 +1,12 @@
 # Pulse 0.2
 
-Pulse is a native Linux x86-64 browser. All application code and tests are Blood. The executable calls GTK 3 for widgets and WebKitGTK 4.1 for web rendering, networking and JavaScript. Those system libraries are separate projects written in other languages. Pulse has no Python, Qt or custom C bridge.
+Pulse is a native Linux x86-64 browser. Its Blood interface uses GTK 3 and WebKitGTK 4.1. Windows and Linux share a C password vault backed by libsodium and SQLite.
 
 ## Run
 
 Extract the ZIP on a Debian 13 desktop and open a terminal in the extracted directory. Install the system packages if needed.
 
-    sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libgles2 bubblewrap xdg-dbus-proxy
+    sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libgles2 bubblewrap xdg-dbus-proxy libsodium23 libsqlite3-0
     chmod +x pulse
     ./pulse
 
@@ -24,11 +24,22 @@ Pulse stores page titles, full URLs (including search terms) and last visit time
 | --- | --- |
 | Ctrl+L | Select the address |
 | Ctrl+H | Open browsing history |
+| Ctrl+Shift+P | Open the password manager |
 | Ctrl+T / Ctrl+W | Open / close a tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R or F5 / Escape | Reload / stop |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |
+
+## Passwords
+
+Choose **Keys** or press **Ctrl+Shift+P**. Create a unique master password of at least 15 characters. **There is no recovery for a lost master password.** Enter the website, username and password manually and select **Save**. Pulse does not capture form fields. Select an account and choose **Show for 15 s** to see its password. The vault locks when closed or two minutes after unlocking.
+
+Pulse removes each saved password 90 days after it was stored, according to the system clock. From day 83 it reminds you at startup and every 24 hours. Change the password on the website first. Select the corresponding entry in Pulse, enter the new password and choose **Replace**. After expiry you may need to reset the password on the site. Pulse retains the encrypted account as a reminder until you update or delete it.
+
+Pulse checks expiry at startup, every minute and before displaying a password. If Pulse is closed, cleanup runs on the next launch. Deletion covers the active database. External backups and passwords stored by other applications are separate.
+
+The local database at `$XDG_DATA_HOME/pulse/Pulse-Vault.db` (normally `~/.local/share/pulse/Pulse-Vault.db`) stores encrypted sites, usernames and passwords. Record IDs and timestamps remain readable for expiry checks. The vault uses Argon2id with 256 MiB and three passes, and XChaCha20-Poly1305 authenticated encryption. This feature has not been independently audited.
 
 ## Performance
 
@@ -51,7 +62,7 @@ The test container blocked bubblewrap user mapping. Only local test pages were u
 
 Install [Blood v0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and put the compiler on PATH. The release was built with Clang 19 and LLD.
 
-    sudo apt install clang lld libgtk-3-dev libwebkit2gtk-4.1-dev
+    sudo apt install clang lld libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
     blood check
     blood test
     blood lint
@@ -63,4 +74,13 @@ The native tests cover URL handling, Brave Search query escaping, history orderi
 - `desktop.blood` declares native library calls and callback signatures for Linux LP64.
 - `history.blood` manages the local history file for both platforms. `history_dialog.blood` implements the GTK dialog.
 - `main.blood` contains address classification, tab cycling and zoom rules.
+- `passwords.blood` implements the GTK password manager. `vault.c` and `vault.h` implement the shared vault.
 - `package.blood` defines the executable and link dependencies.
+
+Run the vault tests with a simulated clock and a disposable database. Use `tests/vault_test.c` inside the ZIP or `../tests/vault_test.c` from the repository's `Pulse` folder.
+
+    testdir=$(mktemp -d)
+    testsrc=tests/vault_test.c
+    test -f "$testsrc" || testsrc=../tests/vault_test.c
+    clang -I. -DPULSE_VAULT_TEST "$testsrc" vault.c -lsodium -lsqlite3 -o "$testdir/vault-test"
+    "$testdir/vault-test" "$testdir/test.db"
