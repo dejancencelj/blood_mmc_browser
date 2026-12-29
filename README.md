@@ -1,6 +1,8 @@
 # Pulse
 
-Pulse je spletni brskalnik z zavihki. Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
+Naš cilj je, da Pulse postane **najhitrejši brskalnik za vsakdanjo rabo**. Zato vanj vključujemo le funkcije, ki jih pri brskanju res potrebuješ.
+
+Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
 
 ## Osnovne funkcije
 
