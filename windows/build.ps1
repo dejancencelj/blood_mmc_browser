@@ -48,7 +48,7 @@ cmd.exe /d /c "call `"$vcvars`" >nul && set" | ForEach-Object {
 if ($LASTEXITCODE) { throw 'Could not load x64 build tools' }
 $env:PATH = "$build\blood\bin;$build\llvm\bin;$env:PATH"
 $env:BLOOD_CPU = 'x86-64'
-$env:BLOOD_CACHE_DIR = "$build\cache"
+# Blood requires its cache outside the Git checkout. Keep its default or the user's override.
 Copy-Item -LiteralPath "$root\Pulse\main.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
 Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
 
