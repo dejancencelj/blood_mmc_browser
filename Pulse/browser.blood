@@ -67,13 +67,8 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     let add = control(page, bar, c"+", c"New tab (Ctrl+T)", NEW)
     Ui.name(add, c"new")
     Ui.toolbar(page, bar)
-    let home = Ui.row(1, 12)
-    Ui.name(home, c"home")
-    let logo = Ui.label(c"∿  Pulse")
-    Ui.name(logo, c"logo")
-    Ui.pack(home, logo, 0, 0, 0)
-    Ui.pack(home, Ui.label(c"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History"), 0, 0, 0)
-    Ui.pack(page, home, 1, 0, 0)
+    let home = Ui.game_grid(page)
+    Ui.pack(page, home, 1, 1, 0)
     Ui.put(page, c"home", home)
     Ui.show(header)
     Ui.show(page)
@@ -320,8 +315,16 @@ fn theme() needs { Ui, std.mem.Arena } fails { std.Malformed } {
     #links button { font-size:13px; padding:3px 7px; color:#d5d9e3; background:none; border:0; box-shadow:none; text-shadow:none; }
     #links button:hover { background:#424754; }
     #find { background:#242730; color:#f5f6fa; padding:4px 12px; }
-    #home { color:#aab1c2; }
-    #logo { font-size:46px; font-weight:bold; color:#ff6078; }
+    #home, #home viewport { background:#15171e; color:#acb5c9; }
+    #logo { font-size:42px; font-weight:bold; color:#ff6078; }
+    #game-title, #games-heading { color:#f5f6fa; font-size:16px; font-weight:bold; }
+    #game-site { color:#acb5c9; font-size:13px; }
+    #games-heading { margin-top:18px; }
+    #home flowboxchild { padding:2px; }
+    #game { padding:0; border:2px solid transparent; border-radius:15px; background:#242730; box-shadow:none; text-shadow:none; }
+    #game:hover, #game:focus { background:#303442; border-color:#ff6078; }
+    #game-play { background:#ff6078; color:#15171e; border-radius:17px; font-size:15px; }
+    #game-hints { margin-top:14px; }
     "#
     let provider = Ui.css()
     let _ok = Ui.style(provider, std.ffi.CStr.from_str(rules)?, -1, 0)

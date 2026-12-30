@@ -16,11 +16,11 @@ function Invoke-RestMethod([string]$Uri, [switch]$UseBasicParsing) {
     if ($Uri -ne 'https://api.github.com/repos/dejancencelj/blood_mmc_browser/releases/latest') {
         throw "Unexpected API request $Uri"
     }
-    return @{ tag_name = 'v0.3.0'; assets = @(@{
+    return @{ tag_name = 'v0.0.28'; assets = @(@{
         name = 'Pulse-windows-x64.zip'
         state = 'uploaded'
         digest = $fixture.digest
-        browser_download_url = 'https://github.com/dejancencelj/blood_mmc_browser/releases/download/v0.3.0/Pulse-windows-x64.zip'
+        browser_download_url = 'https://github.com/dejancencelj/blood_mmc_browser/releases/download/v0.0.28/Pulse-windows-x64.zip'
     }) }
 }
 

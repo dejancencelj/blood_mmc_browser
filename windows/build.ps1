@@ -61,6 +61,16 @@ $env:BLOOD_CPU = 'x86-64'
 # Blood requires its cache outside the Git checkout. Keep its default or the user's override.
 Copy-Item -LiteralPath "$root\Pulse\main.blood", "$root\Pulse\history.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
 Copy-Item -LiteralPath "$PSScriptRoot\Pulse.ico" -Destination $project
+# Embed the game covers so a new tab never has to fetch its artwork.
+Get-ChildItem -LiteralPath "$root\Pulse\games" -File -Filter '*.jpg' | ForEach-Object {
+    if ($_.BaseName -cnotmatch '^[a-z0-9_]+$') { throw "Invalid game artwork name: $($_.Name)" }
+    "static const unsigned char cover_$($_.BaseName)[] = {"
+    $bytes = [IO.File]::ReadAllBytes($_.FullName)
+    for ($i = 0; $i -lt $bytes.Length; $i += 256) {
+        ($bytes[$i..([Math]::Min($i+255, $bytes.Length-1))] -join ',') + ','
+    }
+    '};'
+} | Set-Content -Encoding ascii "$project\game-covers.h"
 Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
 Copy-Item -LiteralPath "$sodiumDir\x64\Release\v143\static\libsodium.lib" -Destination "$project\lib"
 

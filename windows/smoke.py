@@ -99,6 +99,7 @@ def smoke(exe, base, profile, restart=False, private=False):
     # Keep DNS failures and refused connections local to this WebView2 profile.
     env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
         '--no-proxy-server --host-resolver-rules="MAP add-www.test ~NOTFOUND,'
+        'MAP grandsverc.com ~NOTFOUND,MAP www.grandsverc.com ~NOTFOUND,'
         'MAP www.add-www.test 127.0.0.1,MAP www.strip-www.test 127.0.0.2,'
         'MAP strip-www.test 127.0.0.1,MAP keep-www.test 127.0.0.1,MAP www.keep-www.test 127.0.0.1"')
     proc = subprocess.Popen([exe] + (["--private"] if private else []), startupinfo=startup, env=env)
@@ -345,14 +346,20 @@ def smoke(exe, base, profile, restart=False, private=False):
         page("/three")
         click(min(466, width-26), 22)
         wait("plus follows the last tab", lambda: title().startswith("New tab"))
-        action(2)  # Close the new blank tab.
+        def game_address():
+            buf = c.create_unicode_buffer(256)
+            user.SendMessageW(edit, 0xD, len(buf), c.addressof(buf))
+            return buf.value in ("https://grandsverc.com/", "https://www.grandsverc.com/")
+        click(width//2, (round(rect.bottom * 96 / dpi) + 121)//2)
+        wait("game card opens Grand sverc in this tab", game_address)
+        action(2)
         page("/three")
         click(50, 23)
         page("/two")
         click(50, 23, 0x207)
         page("/three")
         click(width-26, 64)
-        wait("new blank tab", lambda: title().startswith("New tab"))
+        wait("new tab with games", lambda: title().startswith("New tab"))
         type_address(base + "/draft")
         click(265, 23, 0x207)
         page("/three")

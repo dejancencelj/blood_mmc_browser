@@ -1,4 +1,4 @@
-# Pulse
+# Pulse · Blood 0.0.28
 
 Naš cilj je, da Pulse postane **najhitrejši brskalnik za vsakdanjo rabo**. Zato vanj vključujemo le funkcije, ki jih pri brskanju res potrebuješ.
 
@@ -17,6 +17,8 @@ V meniju **Start** poišči **Pulse Browser**. Skrbniških pravic ne potrebuješ
 Za ročno namestitev prenesi [Pulse-windows-x64.zip](https://github.com/dejancencelj/blood_mmc_browser/releases/latest/download/Pulse-windows-x64.zip), ga razširi in odpri `Pulse.exe`. Če se strani ne naložijo zaradi manjkajočega WebView2, namesti [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Osnovne funkcije
+
+Odpri nov zavihek z **+** ali **Ctrl+T**. V razdelku **Games** klikni [Grand šverc avto LJ](https://grandsverc.com/). Igra se odpre v istem zavihku. Slika je vgrajena v Pulse, zato se brskalnik s spletno stranjo igre poveže šele ob izbiri. Če si nastavil drugo domačo stran, za prikaz iger izprazni polje za domačo stran v **Settings**.
 
 | Bližnjica | Dejanje |
 | --- | --- |
@@ -104,6 +106,10 @@ Skripta samodejno izvede `blood check`, `blood lint` in `blood test`. Po uspešn
 Ikona [Pulse](windows/Pulse.ico) je vgrajena v program. V zgornji in levi vrstici zavihkov Pulse prikaže ikono spletnega mesta, kadar jo posreduje WebView2. Za strani brez ikone uporabi globus.
 
 Za prenos na drug računalnik uporabi `Pulse-windows-x64.zip` iz korenske mape. Vsebuje program, [navodila za uporabo](windows/README-sl.txt) in licence.
+
+## Dodajanje iger
+
+Za novo igro shrani sliko JPEG v razmerju 16 : 9 v [Pulse/games](Pulse/games). V imenu uporabi male črke od a do z, številke ali podčrtaje. Dodaj vrstico `GAME("Naslov igre", "https://example.com/", ime_slike),` v seznam [pulse_games](Pulse/games.h). Zadnje polje je ime slike brez končnice `.jpg`. Ob naslednji gradnji se bo kartica prikazala v obeh različicah brskalnika.
 
 ## Dodatni preizkus brskalnika
 

@@ -2,12 +2,31 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <objidl.h>
+#include <shlwapi.h>
+#include "games.h"
 using std::min;
 using std::max;
 #pragma warning(push)
 #pragma warning(disable: 4458) // Windows SDK 10.0.19041 GDI+ headers
 #include <gdiplus.h>
 #pragma warning(pop)
+
+// GDI+ reads the stream lazily. Share each decoded cover across all new tabs.
+struct GameArt {
+    struct Cover {
+        ComPtr<IStream> stream;
+        std::unique_ptr<Gdiplus::Image> image;
+    } covers[pulse_game_count];
+    Gdiplus::Image* get(int i) {
+        auto& cover = covers[i];
+        if (!cover.image) {
+            const auto& game = pulse_games[i];
+            cover.stream.Attach(SHCreateMemStream(game.cover, static_cast<UINT>(game.bytes)));
+            if (cover.stream) cover.image.reset(Gdiplus::Image::FromStream(cover.stream.Get()));
+        }
+        return cover.image.get();
+    }
+};
 
 namespace {
 constexpr int barHeight = Browser::tabsHeight + Browser::toolbarHeight, linkWidth = 136;
@@ -49,10 +68,48 @@ struct Strip {
     }
 };
 
+// Logical client coordinates are shared by drawing, hit-testing and keyboard navigation.
+struct GameGrid {
+    static constexpr int gap = 18;
+    int left, top, columns, cardWidth, cardHeight, artHeight, first, end, rows, lastRow;
+    bool logo, hints, compact;
+    GameGrid(const Browser& b, const Strip& strip) {
+        const int area = strip.width - strip.side, height = strip.height - b.contentTop();
+        columns = std::clamp((area - 22) / 300, 1, min(3, int(pulse_game_count)));
+        cardWidth = std::clamp((area - 40 - gap*(columns-1)) / columns, 160, 352);
+        logo = height >= 372;
+        hints = height >= 480;
+        int header = logo ? 124 : 32, footer = hints ? 68 : 0;
+        artHeight = std::clamp(height - header - footer - 88, 0, cardWidth*9/16);
+        compact = artHeight < 100;
+        cardHeight = compact ? 76 : artHeight + 64;
+        int total = (pulse_game_count + columns - 1) / columns;
+        rows = std::clamp((height - header - footer - 6) / (cardHeight+gap), 1, total);
+        lastRow = total - rows;
+        first = std::clamp(b.gameRow, 0, lastRow) * columns;
+        end = min(int(pulse_game_count), first + rows*columns);
+        left = strip.side + (area - columns*(cardWidth+gap) + gap)/2;
+        top = b.contentTop() + header + max(0, (height - header - footer - rows*(cardHeight+gap) + gap)/2);
+    }
+    int x(int i) const { return left + (i-first)%columns * (cardWidth+gap); }
+    int y(int i) const { return top + (i-first)/columns * (cardHeight+gap); }
+    int hit(int mx, int my) const {
+        for (int i = first; i < end; ++i)
+            if (mx >= x(i) && mx < x(i)+cardWidth && my >= y(i) && my < y(i)+cardHeight) return i;
+        return -1;
+    }
+};
+
 bool down(UINT key) { return (GetKeyState(key) & 0x8000) != 0; }
 
 LRESULT CALLBACK editProc(HWND edit, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
     auto b = reinterpret_cast<Browser*>(data);
+    if (msg == WM_KEYDOWN && w == VK_TAB && !down(VK_CONTROL) && b->active && b->active->home) {
+        b->focusedGame = GameGrid(*b, Strip(*b)).first;
+        SetFocus(b->window);
+        b->redraw();
+        return 0;
+    }
     if (msg == WM_KEYDOWN && w == 'A' && down(VK_CONTROL)) {
         SendMessageW(edit, EM_SETSEL, 0, -1);
         return 0;
@@ -195,6 +252,8 @@ void Browser::changed() {
 }
 
 void Browser::activate(Page page) {
+    hotGame = focusedGame = -1;
+    gameRow = 0;
     if (active && active->controller) active->controller->put_IsVisible(FALSE);
     active = page;
     if (page->deferred) {
@@ -419,19 +478,71 @@ void Browser::paint(HDC dest) {
         else if (!active->home && !active->filterReady) label = L"Unavailable";
         if (!tools.compact) text(label, state, ax+28, 47, 77, 34, 12, false, true);
         if (active->home && h > px(contentTop()) && bufferWidth > px(strip.side)) {
-            int y = (strip.height + strip.lift() + barHeight) / 2 - 20;
-            int x = (W + strip.side)/2 - 98;
-            Pen pulse(accent, 4.f);
-            pulse.SetLineJoin(LineJoinRound);
-            pulse.SetStartCap(LineCapRound);
-            pulse.SetEndCap(LineCapRound);
-            Point points[] = {{x,y+3},{x+12,y+3},{x+20,y-16},{x+32,y+18},{x+40,y+3},{x+52,y+3}};
-            g.DrawLines(&pulse, points, 6);
-            text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
-            text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : active->error,
-                 active->error.empty() ? muted : accent, strip.side+10, y+41, W-strip.side-20, 32, 14);
-            text(privateMode ? L"Private window   ·   Downloads stay on disk" : L"Ctrl + D   Bookmark      ·      Ctrl + J   Downloads      ·      Ctrl + ,   Settings",
-                 privateMode ? accent : muted, strip.side+10, y+75, W-strip.side-20, 25, 14);
+            g.TranslateTransform(0.f, (REAL)strip.lift());
+            const GameGrid grid(*this, strip);
+            const int center = (W+strip.side)/2, area = W-strip.side;
+            if (grid.logo) {
+                int x = center-85, y = grid.top-98;
+                Pen pulse(accent, 4.f);
+                pulse.SetLineJoin(LineJoinRound);
+                pulse.SetStartCap(LineCapRound);
+                pulse.SetEndCap(LineCapRound);
+                Point points[] = {{x,y+3},{x+12,y+3},{x+20,y-16},{x+32,y+18},{x+40,y+3},{x+50,y+3}};
+                g.DrawLines(&pulse, points, 6);
+                text(L"Pulse", accent, x+58, y-29, 130, 54, 42, false, true);
+                text(wide(PULSE_VERSION), muted, center-100, y+25, 200, 21, 13);
+            }
+            text(L"Games", ink, grid.left, grid.top-32, 88, 24, 15, false, true);
+            if (!active->error.empty() || privateMode)
+                text(active->error.empty() ? L"Private window" : active->error, accent,
+                     grid.left+80, grid.top-32, grid.cardWidth-80, 24, 13, false);
+            if (!gameArt) gameArt = std::make_shared<GameArt>();
+            for (int i = grid.first; i < grid.end; ++i) {
+                const int x = grid.x(i), y = grid.y(i), cw = grid.cardWidth;
+                const int aw = grid.compact ? std::clamp(cw-234, 58, 112) : cw;
+                const int ah = grid.compact ? grid.cardHeight : grid.artHeight;
+                const bool highlighted = hotGame == i || (GetFocus() == window && focusedGame == i);
+                if (highlighted) fill(accent, x-2, y-2, cw+4, grid.cardHeight+4, 16);
+                fill(highlighted ? Color(48,52,66) : bar, x, y, cw, grid.cardHeight, 14);
+                auto image = gameArt->get(i);
+                if (image && ah > 0) {
+                    GraphicsPath clipPath;
+                    clipPath.AddArc(x,y,28,28,180,90);
+                    if (grid.compact) {
+                        clipPath.AddLine(x+aw, y, x+aw, y+ah);
+                        clipPath.AddArc(x, y+ah-28, 28, 28, 90, 90);
+                    } else {
+                        clipPath.AddArc(x+aw-28,y,28,28,270,90);
+                        clipPath.AddLine(x+aw,y+ah,x,y+ah);
+                    }
+                    clipPath.CloseFigure();
+                    auto savedClip = g.Save();
+                    g.SetClip(&clipPath);
+                    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                    int iw = max(aw, (ah*16+8)/9), ih = max(ah, iw*9/16);
+                    g.DrawImage(image, x+(aw-iw)/2, y+(ah-ih)/2, iw, ih);
+                    g.Restore(savedClip);
+                }
+                const auto& game = pulse_games[i];
+                wstring url = wide(game.url);
+                const auto host = url.find(L"://")+3;
+                const int offset = grid.compact ? aw : 0;
+                const int details = y + (grid.compact ? (grid.cardHeight-64)/2 : ah);
+                text(wide(game.title), ink, x+offset+13, details+8, cw-offset-70, 25, 16, false, true);
+                text(url.substr(host, url.find(L'/',host)-host), muted, x+offset+14, details+31, cw-offset-70, 23, 13, false);
+                const int cx = x+cw-33, cy = details+32;
+                SolidBrush disc(accent), icon(Color(21,23,30));
+                g.FillEllipse(&disc,cx-17,cy-17,34,34);
+                Point play[] = {{cx-4,cy-7},{cx+7,cy},{cx-4,cy+7}};
+                g.FillPolygon(&icon,play,3);
+            }
+            if (grid.hints) {
+                int y = grid.top + grid.rows*(grid.cardHeight+GameGrid::gap);
+                text(area > 440 ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : L"Ctrl + L   Address      ·      Ctrl + T   New tab",
+                     muted, strip.side+10, y, area-20, 26, 13);
+                if (area > 520) text(privateMode ? L"Private window   ·   Downloads stay on disk" : L"Ctrl + D   Bookmark      ·      Ctrl + J   Downloads      ·      Ctrl + ,   Settings",
+                     privateMode ? accent : muted, strip.side+10, y+25, area-20, 24, 13);
+            }
         }
     }
     // Draw the native icons in device pixels after GDI+ releases the buffer.
@@ -531,10 +642,47 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         EndPaint(window, &ps);
         return 0;
     }
+    case WM_SETCURSOR:
+        if (LOWORD(l) == HTCLIENT && active && active->home && hotGame >= 0) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        break;
+    case WM_KEYDOWN:
+        if (active && active->home && focusedGame >= 0) {
+            const GameGrid grid(*this, Strip(*this));
+            int next = focusedGame;
+            if (w == VK_RETURN || w == VK_SPACE) {
+                navigate(wide(pulse_games[focusedGame].url));
+                return 0;
+            }
+            if (w == VK_TAB) next += down(VK_SHIFT) ? -1 : 1;
+            else if (w == VK_RIGHT || w == VK_LEFT) next += w == VK_RIGHT ? 1 : -1;
+            else if (w == VK_UP || w == VK_DOWN) next += w == VK_DOWN ? grid.columns : -grid.columns;
+            else break;
+            if (next < 0 || next >= pulse_game_count) {
+                focusedGame = -1;
+                selectAddress();
+            } else {
+                focusedGame = next;
+                if (next < grid.first || next >= grid.end) gameRow = min(grid.lastRow, next/grid.columns);
+            }
+            redraw();
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: {
         int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
         int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
         Strip strip(*this);
+        if (active && active->home && !active->loading && y >= contentTop() && x >= strip.side) {
+            const int game = GameGrid(*this, strip).hit(x, y);
+            if (game >= 0) {
+                if (msg == WM_MBUTTONDOWN || down(VK_CONTROL)) add();
+                navigate(wide(pulse_games[game].url));
+            }
+            return 0;
+        }
         int slot = strip.hit(x, y);
         if (msg == WM_LBUTTONDOWN && strip.onPlus(x, y)) {
             action(NewTab);
@@ -580,6 +728,14 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
         int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
         const bool sidebar = strip.side && strip.contains(x, y);
+        const int game = active && active->home && !active->loading && !pressed ? GameGrid(*this, strip).hit(x,y) : -1;
+        if (game != hotGame) {
+            hotGame = game;
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+            TrackMouseEvent(&track);
+            SetCursor(LoadCursorW(nullptr, game >= 0 ? IDC_HAND : IDC_ARROW));
+            redraw();
+        }
         if (!pressed && !overSidebar && y >= contentTop() && !sidebar) return 0;
         if (pressed && (w & MK_LBUTTON)) {
             if (abs(strip.axis(x,y)-dragStart) > 5) dragging = true;
@@ -603,7 +759,7 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         overSidebar = sidebar;
         return 0;
     }
-    case WM_MOUSELEAVE: overSidebar = false; redraw(); return 0;
+    case WM_MOUSELEAVE: overSidebar = false; hotGame = -1; redraw(); return 0;
     case WM_LBUTTONUP:
         if (GetCapture() == window) ReleaseCapture();
         return 0;
@@ -611,8 +767,15 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: {
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ScreenToClient(window, &p);
-        if (Strip(*this).contains(MulDiv(p.x, 96, dpi), MulDiv(p.y, 96, dpi)))
+        const Strip strip(*this);
+        if (strip.contains(MulDiv(p.x, 96, dpi), MulDiv(p.y, 96, dpi)))
             action(GET_WHEEL_DELTA_WPARAM(w) > 0 ? Previous : Next);
+        else if (active && active->home && p.y >= px(contentTop())) {
+            const GameGrid grid(*this, strip);
+            gameRow = std::clamp(grid.first/grid.columns + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1), 0, grid.lastRow);
+            hotGame = focusedGame = -1;
+            redraw();
+        }
         return 0;
     }
     case WM_XBUTTONDOWN:

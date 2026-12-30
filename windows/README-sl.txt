@@ -1,4 +1,4 @@
-Pulse 0.3.0 za Windows x64
+Pulse za Windows x64 · Blood 0.0.28
 
 Razširi ZIP in zaženi Pulse.exe. Če program ob prvem odpiranju strani
 sporoči, da manjka Microsoft Edge WebView2 Runtime, namesti različico
@@ -15,6 +15,9 @@ in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
 Zaznamki, zavihki in nastavitve
 
 Nov zavihek odpreš s klikom na + za zadnjim zavihkom ali s Ctrl+T.
+Na začetnem zaslonu v razdelku Games klikni Grand šverc avto LJ ali
+pritisni Tab in Enter. Igra se naloži šele ob izbiri. Če si nastavil svojo
+domačo stran, za vrnitev na začetni zaslon izprazni polje Home page.
 Desno od naslova je ikona s črto aktivnosti za Network. Puščica navzdol
 v pladenj odpre prenose (Ctrl+J). Ime in bližnjico vidiš ob prehodu z miško.
 Za navpične zavihke v Settings (Ctrl+,) označi Show tabs in the left sidebar

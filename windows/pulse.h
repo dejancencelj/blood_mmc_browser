@@ -73,6 +73,7 @@ struct Tab {
 
 using Page = std::shared_ptr<Tab>;
 struct Link { wstring url, title; };
+struct GameArt;
 
 struct Browser {
     HWND window = nullptr, edit = nullptr, toolbarTips = nullptr;
@@ -83,6 +84,8 @@ struct Browser {
     int width = 0, height = 0, first = 0, dragStart = 0;
     bool dragging = false, changingText = false, creating = false, painted = false;
     bool overSidebar = false;
+    std::shared_ptr<GameArt> gameArt;
+    int hotGame = -1, focusedGame = -1, gameRow = 0;
     Clock::time_point start = Clock::now();
     std::vector<Page> tabs;
     Page active, pressed;

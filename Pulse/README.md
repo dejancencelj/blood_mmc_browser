@@ -1,4 +1,4 @@
-# Pulse 0.2
+# Pulse · Blood 0.0.28
 
 Pulse is a native Linux x86-64 browser. Its Blood interface uses GTK 3 and WebKitGTK 4.1. Windows and Linux share a C password vault backed by libsodium and SQLite.
 
@@ -15,6 +15,8 @@ Use an ordinary desktop account with a working graphical session, D-Bus and user
 ## Browse
 
 Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms go to Brave Search by default. Choose DuckDuckGo or Google in **··· → Settings**. Click **+** in the tab strip or press **Ctrl+T** to open a tab. Drag tabs to reorder them.
+
+The default new tab shows a **Games** grid. Select [Grand šverc avto LJ](https://grandsverc.com/) to open it in the current tab. The cover is local and the game loads only on selection. A custom home page takes precedence. Clear the home page field in Settings to restore the grid.
 
 For vertical tabs, open **··· → Settings**, check **Show tabs in the left sidebar** and click **Save**. The change applies immediately and persists across restarts. Uncheck the same option to return tabs to the top.
 
@@ -94,6 +96,7 @@ The script compiles GTK controls with pkg-config, runs Blood check, lint and tes
 The native tests cover URL handling, Brave Search query escaping, history ordering, limits and deletion, tab cycling and zoom bounds. For a desktop smoke test, open a local HTML page served over HTTP, verify its title and script output, follow a link, navigate back, change zoom, then open and close a second tab. Restart with the same test profile and use Ctrl+H to find, reopen and clear the test pages.
 
 - `browser.blood` contains the window, tab lifecycle, navigation, shortcuts and optional instrumentation.
+- `games.h` lists the new tab games for both platforms. To add a game, put a 16:9 JPEG in `games/`, then add a `GAME` entry with its title, HTTPS URL and filename without `.jpg`. Use lowercase ASCII letters, digits and underscores for filenames. Both builds embed the covers.
 - `desktop.blood` declares native library calls and callback signatures for Linux LP64.
 - `state.c` provides shared SQLite storage for preferences, tabs and bookmarks. `tools.c` and `downloads.c` implement the GTK controls.
 - `history.blood` manages the local history file for both platforms. `history_dialog.blood` implements the GTK dialog.
