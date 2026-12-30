@@ -15,8 +15,12 @@ Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter im
 | Ctrl+F | Poišči in označi besedilo na strani. Enter in Shift+Enter izbereta naslednji ali prejšnji zadetek. |
 | Ctrl+Shift+N | Odpri zasebno okno. |
 | Ctrl+Shift+Delete | Po potrditvi izbriši piškotke in predpomnilnik trenutnega profila. |
-| Ctrl+, | Nastavi iskalnik, domačo stran, mapo za prenose in obnovitev seje. |
+| Ctrl+F5 | Izbriši predpomnilnik HTTP trenutnega profila in znova naloži stran. Piškotki ostanejo. |
+| F5 ali Ctrl+R | Običajno osveži stran. |
+| Ctrl+, | Nastavi položaj zavihkov, iskalnik, domačo stran, mapo za prenose in obnovitev seje. |
 | Alt+Home | Odpri domačo stran. |
+
+Za **zavihke na levi** odpri **··· → Settings**, označi **Show tabs in the left sidebar** in klikni **Save**. Položaj se spremeni takoj in ostane izbran tudi po ponovnem zagonu. Če želiš zavihke spet zgoraj, odstrani kljukico in shrani.
 
 Klik na zaznamek v vrstici odpre stran. Dodatne zaznamke najdeš pod **»**. Meni **···** vsebuje tudi nastavitve. Za domačo stran vnesi celoten naslov HTTP ali HTTPS. Odpre se v novih zavihkih in ob zagonu brez shranjenih strani. Prazno polje ohrani začetni zaslon Pulse. Za prenose vnesi polno pot do obstoječe mape ali pusti polje prazno za sistemsko mapo.
 
@@ -78,7 +82,9 @@ Skripta samodejno izvede `blood check`, `blood lint` in `blood test`. Po uspešn
 .\Pulse-windows-x64\Pulse.exe
 ```
 
-Če je prejšnja različica med gradnjo odprta, je novi program lahko v `Pulse-windows-x64-AdBlock\Pulse.exe`. Uporabi pot iz zaključnega izpisa skripte.
+Če je prejšnja različica med gradnjo odprta, je novi program lahko v `Pulse-windows-x64-AdBlock\Pulse.exe`. Če sta odprti obe kopiji, ga skripta shrani v `build\Pulse-windows-x64\Pulse.exe`. Uporabi pot iz zaključnega izpisa skripte.
+
+Ikona [Pulse](windows/Pulse.ico) je vgrajena v program. V zgornji in levi vrstici zavihkov Pulse prikaže ikono spletnega mesta, kadar jo posreduje WebView2. Za strani brez ikone uporabi globus.
 
 Za prenos na drug računalnik uporabi `Pulse-windows-x64.zip` iz korenske mape. Vsebuje program, [navodila za uporabo](windows/README-sl.txt) in licence.
 

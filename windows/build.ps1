@@ -60,6 +60,7 @@ $env:PATH = "$bloodDir\bin;$build\llvm\bin;$env:PATH"
 $env:BLOOD_CPU = 'x86-64'
 # Blood requires its cache outside the Git checkout. Keep its default or the user's override.
 Copy-Item -LiteralPath "$root\Pulse\main.blood", "$root\Pulse\history.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
+Copy-Item -LiteralPath "$PSScriptRoot\Pulse.ico" -Destination $project
 Copy-Item -LiteralPath "$build\webview2\build\native\x64\WebView2LoaderStatic.lib" -Destination "$project\lib"
 Copy-Item -LiteralPath "$sodiumDir\x64\Release\v143\static\libsodium.lib" -Destination "$project\lib"
 
@@ -112,20 +113,22 @@ if ($Smoke) {
     python -u "$PSScriptRoot\smoke.py" "$test\Pulse.exe"
     if ($LASTEXITCODE) { throw 'Browser smoke test failed' }
 }
-$destination = Join-Path $root 'Pulse-windows-x64'
-if (Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$destination\Pulse.exe" }) {
-    $destination = Join-Path $root 'Pulse-windows-x64-AdBlock'
-}
-$null = New-Item -ItemType Directory -Force -Path "$destination\licenses"
-try {
-    Copy-Item -LiteralPath "$out\Pulse.exe" -Destination "$destination\Pulse.exe"
-} catch [System.IO.IOException] {
-    # Never close a running browser to replace a locked executable.
-    $destination = Join-Path $root 'Pulse-windows-x64-AdBlock'
-    $null = New-Item -ItemType Directory -Force -Path "$destination\licenses"
-    Copy-Item -LiteralPath "$out\Pulse.exe" -Destination "$destination\Pulse.exe"
-}
-Copy-Item -LiteralPath "$out\README-sl.txt" -Destination $destination
-Copy-Item -Path "$out\licenses\*" -Destination "$destination\licenses"
 Copy-Item -LiteralPath $archive -Destination $root
+# Keep a runnable copy separate from the build staging area even if both browsers are open.
+$destination = $out
+foreach ($folder in 'Pulse-windows-x64', 'Pulse-windows-x64-AdBlock', 'build\Pulse-windows-x64') {
+    $target = Join-Path $root $folder
+    if (Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$target\Pulse.exe" }) { continue }
+    $null = New-Item -ItemType Directory -Force -Path "$target\licenses"
+    try {
+        Copy-Item -LiteralPath "$out\Pulse.exe" -Destination "$target\Pulse.exe"
+    } catch [System.IO.IOException] {
+        if (($_.Exception.HResult -band 0xffff) -ne 32) { throw }
+        continue
+    }
+    Copy-Item -LiteralPath "$out\README-sl.txt" -Destination $target
+    Copy-Item -Path "$out\licenses\*" -Destination "$target\licenses"
+    $destination = $target
+    break
+}
 Get-FileHash -LiteralPath "$destination\Pulse.exe", "$root\Pulse-windows-x64.zip" | Format-List Path,Hash

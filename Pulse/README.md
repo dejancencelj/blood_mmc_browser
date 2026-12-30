@@ -16,6 +16,8 @@ Use an ordinary desktop account with a working graphical session, D-Bus and user
 
 Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms go to Brave Search by default. Choose DuckDuckGo or Google in **··· → Settings**. Click **+** in the tab strip or press **Ctrl+T** to open a tab. Drag tabs to reorder them.
 
+For vertical tabs, open **··· → Settings**, check **Show tabs in the left sidebar** and click **Save**. The change applies immediately and persists across restarts. Uncheck the same option to return tabs to the top.
+
 If a domain cannot be resolved or the connection fails, Pulse tries once more with `www.` added or removed. It keeps the scheme, port, path, query and fragment. HTTP responses such as 404 do not trigger a retry.
 
 Use the star to add or remove a bookmark. Click a saved page on the bookmarks bar, or choose **»** to see additional pages. Settings accepts a full HTTP(S) home page for new tabs and an existing absolute download folder. Leave either field blank to use the Pulse start screen or system download folder. The downloads window lists transfers for this session and lets you cancel or open them.
@@ -45,6 +47,7 @@ Pulse stores page titles, full URLs (including search terms) and last visit time
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R or F5 / Escape | Reload / stop |
+| Ctrl+F5 | Clear the current profile’s HTTP cache and reload the page without clearing cookies |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |
 
 ## Passwords

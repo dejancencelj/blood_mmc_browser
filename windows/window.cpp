@@ -10,23 +10,35 @@ using std::max;
 #pragma warning(pop)
 
 namespace {
-constexpr int barHeight = 121, linkWidth = 136;
+constexpr int barHeight = Browser::tabsHeight + Browser::toolbarHeight, linkWidth = 136;
 int linkSlots(int width) { return std::max(0, (width - 249) / linkWidth); }
 struct Strip {
-    static constexpr int plusWidth = 36;
-    int width, slots, size, plusX;
+    static constexpr int plusWidth = 36, rowHeight = 40;
+    int width, height, side, slots, size, visible;
     explicit Strip(const Browser& b) {
         width = MulDiv(b.width, 96, b.dpi);
-        const int space = max(1, width - 16 - plusWidth);
-        slots = max(1, space / 116);
-        const int visible = min(slots, b.count());
-        size = min(220, space / max(1, visible));
-        plusX = left(visible) + plusWidth / 2;
+        height = MulDiv(b.height, 96, b.dpi);
+        side = b.prefs.tabs_left ? std::clamp(width / 5, 152, 232) : 0;
+        const int space = max(1, (side ? height - Browser::toolbarHeight : width) - 16 - plusWidth);
+        slots = max(1, space / (side ? rowHeight : 116));
+        visible = min(slots, b.count());
+        size = side ? rowHeight : min(220, space / max(1, visible));
     }
-    int left(int slot) const { return 8 + slot * size; }
-    int hit(int x) const { return x < 8 ? -1 : (x - 8) / size; }
+    int lift() const { return side ? Browser::tabsHeight : 0; }
+    int left(int slot) const { return side ? 8 : 8 + slot * size; }
+    int top(int slot) const { return side ? Browser::toolbarHeight + 8 + slot * size : 5; }
+    int tabWidth() const { return side ? side - 16 : size - 2; }
+    int axis(int x, int y) const { return side ? y - Browser::toolbarHeight : x; }
+    int hit(int x, int y) const {
+        int pos = axis(x, y);
+        return pos < 8 ? -1 : (pos - 8) / size;
+    }
+    bool contains(int x, int y) const {
+        return side ? x >= 0 && x < side && y >= Browser::toolbarHeight : y >= 0 && y < Browser::tabsHeight;
+    }
     bool onPlus(int x, int y) const {
-        return x >= plusX - plusWidth / 2 && x < plusX + plusWidth / 2 && y >= 5 && y < 39;
+        return x >= left(visible) && x < left(visible) + (side ? tabWidth() : plusWidth)
+            && y >= top(visible) && y < top(visible) + 34;
     }
 };
 
@@ -70,6 +82,7 @@ Action shortcut(UINT key) {
         case 'F': return FindPage;
         case 'N': return down(VK_SHIFT) ? PrivateWindow : None;
         case VK_DELETE: return down(VK_SHIFT) ? ClearData : None;
+        case VK_F5: return HardReload;
         case VK_OEM_COMMA: return Settings;
         case 'W': return CloseTab;
         case 'R': return Reload;
@@ -102,12 +115,13 @@ void Browser::layout() {
     GetClientRect(window, &rc);
     width = rc.right;
     height = rc.bottom;
-    int top = px(barHeight);
-    MoveWindow(edit, px(143), px(53), max(1, width - px(400)), px(22), TRUE);
-    RECT bounds{0, top, width, max(top, height)};
+    const Strip strip(*this);
+    int top = px(contentTop());
+    MoveWindow(edit, px(143), px(53 - strip.lift()), max(1, width - px(400)), px(22), TRUE);
+    RECT bounds{px(strip.side), top, width, max(top, height)};
     for (auto& page : tabs)
         if (page->controller) page->controller->put_Bounds(bounds);
-    int slots = Strip(*this).slots;
+    int slots = strip.slots;
     if (active) {
         int selected = index(active);
         first = std::clamp(first, selected - slots + 1, selected);
@@ -179,15 +193,31 @@ void Browser::close(Page page) {
     else layout();
 }
 
+void Tab::setFavicon(IStream* png) {
+    if (favicon) DestroyIcon(favicon);
+    favicon = nullptr;
+    if (!png) return;
+    STATSTG info{};
+    if (FAILED(png->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
+        info.cbSize.QuadPart > 1024 * 1024 || FAILED(png->Seek({}, STREAM_SEEK_SET, nullptr))) return;
+    // GetHICON copies the pixels before WebView2 releases the stream.
+    Gdiplus::Bitmap image(png);
+    if (image.GetLastStatus() == Gdiplus::Ok && image.GetWidth() <= 512 && image.GetHeight() <= 512)
+        image.GetHICON(&favicon);
+}
+
 void Browser::paint(HDC dest) {
     using namespace Gdiplus;
     if (!active || width <= 0 || height <= 0) return;
     const Strip strip(*this);
     RECT clip{};
     GetClipBox(dest, &clip);
-    const int h = active->home && clip.bottom > px(barHeight) ? height : min(height, px(barHeight));
+    // Hovering over a tab needs only a strip-sized buffer, even on a large display.
+    const int bufferWidth = min(width, (int)clip.right);
+    const int h = min(active->home || strip.side ? height : px(contentTop()), (int)clip.bottom);
+    if (bufferWidth <= 0 || h <= 0) return;
     HDC dc = CreateCompatibleDC(dest);
-    HBITMAP buffer = CreateCompatibleBitmap(dest, width, h);
+    HBITMAP buffer = CreateCompatibleBitmap(dest, bufferWidth, h);
     auto previous = SelectObject(dc, buffer);
     {
         Graphics g(dc);
@@ -222,32 +252,51 @@ void Browser::paint(HDC dest) {
             g.DrawString(s.c_str(), (int)s.size(), &f, RectF((REAL)x,(REAL)y,(REAL)w,(REAL)hh), &fmt, &brush);
         };
         g.Clear(Color(21,23,30));
-        fill(Color(16,17,23), 0, 0, W+1, 39);
+        if (strip.side) {
+            fill(Color(16,17,23), 0, toolbarHeight, strip.side, strip.height-toolbarHeight+1);
+            fill(Color(48,51,61), strip.side-1, toolbarHeight, 1, strip.height-toolbarHeight+1);
+        } else fill(Color(16,17,23), 0, 0, W+1, tabsHeight);
         POINT mouse{};
         GetCursorPos(&mouse);
         ScreenToClient(window, &mouse);
         int mx = MulDiv(mouse.x, 96, dpi), my = MulDiv(mouse.y, 96, dpi);
-        for (int i = first; i < min(count(), first+strip.slots); ++i) {
-            int x = strip.left(i-first), tw = strip.size - 2;
-            auto& tab = tabs[i];
+        for (int slot = 0; slot < strip.visible; ++slot) {
+            int x = strip.left(slot), y = strip.top(slot), tw = strip.tabWidth();
+            auto& tab = tabs[first+slot];
             bool current = active == tab;
-            if (current || (mx >= x && mx < x+tw && my >= 0 && my < 39)) {
-                Color bg = current ? bar : Color(29,31,40);
-                fill(bg, x, 5, tw, 40, 9);
-                if (current) fill(accent, x+8, 5, tw-16, 2, 1);
-                if (mx > x+tw-29 && mx < x+tw && my >= 5 && my < 39)
-                    fill(Color(66,71,84), x+tw-28, 12, 22, 22, 6);
+            bool hover = mx >= x && mx < x+tw && my >= y && my < y+34;
+            if (current || hover) {
+                fill(current ? bar : Color(29,31,40), x, y, tw, strip.side ? 36 : 40, 9);
+                if (current && strip.side) fill(accent, x, y+7, 3, 22, 1);
+                else if (current) fill(accent, x+8, y, tw-16, 2, 1);
+                if (hover && mx > x+tw-29)
+                    fill(Color(66,71,84), x+tw-28, y+7, 22, 22, 6);
+            }
+            if (!tab->favicon && (!tab->home || tab->deferred || tab->loading)) {
+                Pen globe(muted, 1.3f);
+                g.DrawEllipse(&globe, x+11, y+11, 14, 14);
+                g.DrawEllipse(&globe, x+15, y+11, 6, 14);
+                g.DrawLine(&globe, x+11, y+18, x+25, y+18);
             }
             text(tab->error.empty() ? tab->title : tab->error, current ? ink : muted,
-                 x+10, 5, tw-41, 34, 13, false);
+                 x+34, y, tw-65, 34, 13, false);
             Pen closePen(current ? ink : muted, 1.4f);
-            g.DrawLine(&closePen, x+tw-21, 19, x+tw-13, 27);
-            g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
+            g.DrawLine(&closePen, x+tw-21, y+14, x+tw-13, y+22);
+            g.DrawLine(&closePen, x+tw-21, y+22, x+tw-13, y+14);
         }
-        if (strip.onPlus(mx, my)) fill(Color(66,71,84), strip.plusX-15, 7, 30, 30, 8);
+        const int plusX = strip.left(strip.visible) + 18, plusY = strip.top(strip.visible) + 17;
+        if (strip.onPlus(mx, my))
+            fill(Color(66,71,84), plusX-15, plusY-15, strip.side ? strip.tabWidth()-6 : 30, 30, 8);
         Pen tabPlus(ink, 1.8f);
-        g.DrawLine(&tabPlus, strip.plusX-7, 22, strip.plusX+7, 22);
-        g.DrawLine(&tabPlus, strip.plusX, 15, strip.plusX, 29);
+        g.DrawLine(&tabPlus, plusX-7, plusY, plusX+7, plusY);
+        g.DrawLine(&tabPlus, plusX, plusY-7, plusX, plusY+7);
+        if (strip.side) {
+            text(L"New tab", ink, plusX+16, plusY-17, 78, 34, 13, false);
+            if (strip.side >= 180) text(L"Ctrl+T", muted, strip.side-70, plusY-17, 52, 34, 12);
+        }
+        // Keep toolbar coordinates identical in both layouts.
+        g.TranslateTransform(0.f, -(REAL)strip.lift());
+        my += strip.lift();
         fill(bar, 0, 39, W+1, barHeight-39);
         fill(Color(29,31,40), 0, 88, W+1, 33);
         auto item = [&](const wstring& label, int x, int w, Color color, int size = 13) {
@@ -323,9 +372,9 @@ void Browser::paint(HDC dest) {
         if (available) label += enabled ? (active->blocked > 999 ? L" 999+" : L" " + std::to_wstring(active->blocked)) : L" off";
         else if (!active->home && !active->filterReady) label = L"Unavailable";
         text(label, state, ax+28, 47, 77, 34, 12, false, true);
-        if (h > px(barHeight)) {
-            int y = (MulDiv(height, 96, dpi) + barHeight) / 2 - 20;
-            int x = W/2 - 98;
+        if (active->home && h > px(contentTop()) && bufferWidth > px(strip.side)) {
+            int y = (strip.height + strip.lift() + barHeight) / 2 - 20;
+            int x = (W + strip.side)/2 - 98;
             Pen pulse(accent, 4.f);
             pulse.SetLineJoin(LineJoinRound);
             pulse.SetStartCap(LineCapRound);
@@ -334,12 +383,21 @@ void Browser::paint(HDC dest) {
             g.DrawLines(&pulse, points, 6);
             text(L"Pulse", accent, x+65, y-36, 155, 67, 46, false, true);
             text(active->error.empty() ? L"Ctrl + L   Address      ·      Ctrl + T   New tab      ·      Ctrl + H   History" : active->error,
-                 active->error.empty() ? muted : accent, 10, y+41, W-20, 32, 14);
+                 active->error.empty() ? muted : accent, strip.side+10, y+41, W-strip.side-20, 32, 14);
             text(privateMode ? L"Private window   ·   Downloads stay on disk" : L"Ctrl + D   Bookmark      ·      Ctrl + J   Downloads      ·      Ctrl + ,   Settings",
-                 privateMode ? accent : muted, 10, y+75, W-20, 25, 14);
+                 privateMode ? accent : muted, strip.side+10, y+75, W-strip.side-20, 25, 14);
         }
     }
-    BitBlt(dest, 0, 0, width, h, dc, 0, 0, SRCCOPY);
+    // Draw the native icons in device pixels after GDI+ releases the buffer.
+    auto appIcon = reinterpret_cast<HICON>(GetClassLongPtrW(window, GCLP_HICONSM));
+    for (int slot = 0; slot < strip.visible; ++slot) {
+        const auto& tab = tabs[first+slot];
+        HICON icon = tab->favicon;
+        if (!icon && tab->home && !tab->deferred && !tab->loading) icon = appIcon;
+        if (icon) DrawIconEx(dc, px(strip.left(slot)+10), px(strip.top(slot)+10),
+                             icon, px(16), px(16), 0, nullptr, DI_NORMAL);
+    }
+    BitBlt(dest, 0, 0, bufferWidth, h, dc, 0, 0, SRCCOPY);
     SelectObject(dc, previous);
     DeleteObject(buffer);
     DeleteDC(dc);
@@ -431,19 +489,25 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
         int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
         Strip strip(*this);
-        int slot = strip.hit(x);
+        int slot = strip.hit(x, y);
         if (msg == WM_LBUTTONDOWN && strip.onPlus(x, y)) {
             action(NewTab);
-        } else if (y < 39 && slot >= 0 && slot < strip.slots && first + slot < count()) {
+            return 0;
+        }
+        if (strip.contains(x, y) && slot >= 0 && slot < strip.visible &&
+                x >= strip.left(slot) && x < strip.left(slot) + strip.tabWidth()) {
             auto tab = tabs[first+slot];
-            if (msg == WM_MBUTTONDOWN || x > strip.left(slot+1)-31) close(tab);
+            if (msg == WM_MBUTTONDOWN || x > strip.left(slot)+strip.tabWidth()-29) close(tab);
             else {
                 activate(tab);
                 pressed = tab;
-                dragStart = x;
+                dragStart = strip.axis(x, y);
                 SetCapture(window);
             }
-        } else if (msg == WM_LBUTTONDOWN && y >= 88 && y < barHeight) {
+            return 0;
+        }
+        y += strip.lift();
+        if (msg == WM_LBUTTONDOWN && y >= 88 && y < barHeight) {
             int shown = min(linkSlots(strip.width - (privateMode ? 68 : 0)), (int)bookmarks.size());
             if (x >= strip.width-39) action(Menu);
             else if (x >= strip.width-119) action(Downloads);
@@ -464,12 +528,15 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_MOUSEMOVE: {
-        if (!pressed && GET_Y_LPARAM(l) > px(barHeight)) return 0;
+        Strip strip(*this);
         int x = MulDiv(GET_X_LPARAM(l), 96, dpi);
+        int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
+        const bool sidebar = strip.side && strip.contains(x, y);
+        if (!pressed && !overSidebar && y >= contentTop() && !sidebar) return 0;
         if (pressed && (w & MK_LBUTTON)) {
-            if (abs(x-dragStart) > 5) dragging = true;
+            if (abs(strip.axis(x,y)-dragStart) > 5) dragging = true;
             if (dragging) {
-                int i = index(pressed), target = std::clamp(first + Strip(*this).hit(x), 0, count()-1);
+                int i = index(pressed), target = std::clamp(first + strip.hit(x,y), 0, count()-1);
                 if (i < count() && target != i) {
                     tabs.erase(tabs.begin()+i);
                     tabs.insert(tabs.begin()+target, pressed);
@@ -479,11 +546,16 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         }
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
         TrackMouseEvent(&track);
-        RECT bar{0, 0, width, px(barHeight)};
-        InvalidateRect(window, &bar, FALSE);
+        RECT bar{0, 0, width, px(contentTop())};
+        if (!sidebar || !overSidebar) InvalidateRect(window, &bar, FALSE);
+        if (sidebar || overSidebar) {
+            RECT area{0, bar.bottom, px(strip.side), height};
+            InvalidateRect(window, &area, FALSE);
+        }
+        overSidebar = sidebar;
         return 0;
     }
-    case WM_MOUSELEAVE: redraw(); return 0;
+    case WM_MOUSELEAVE: overSidebar = false; redraw(); return 0;
     case WM_LBUTTONUP:
         if (GetCapture() == window) ReleaseCapture();
         return 0;
@@ -491,7 +563,8 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: {
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ScreenToClient(window, &p);
-        if (p.y < px(39)) action(GET_WHEEL_DELTA_WPARAM(w) > 0 ? Previous : Next);
+        if (Strip(*this).contains(MulDiv(p.x, 96, dpi), MulDiv(p.y, 96, dpi)))
+            action(GET_WHEEL_DELTA_WPARAM(w) > 0 ? Previous : Next);
         return 0;
     }
     case WM_XBUTTONDOWN:
@@ -501,6 +574,9 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
     case WM_APP + 3:
         MessageBoxW(window, w ? L"Cookies and cache cleared." : L"Could not clear cookies and cache.",
                     L"Cookies and cache – Pulse", w ? MB_ICONINFORMATION : MB_ICONERROR);
+        return 0;
+    case CacheClearFailed:
+        MessageBoxW(window, L"Could not clear the browser cache.", L"Pulse", MB_ICONWARNING);
         return 0;
     case OpenPopup:
         if (!popups.empty()) {
@@ -548,14 +624,21 @@ static void runWindow() {
     app.adSettings = app.profile + L"\\Pulse-AdBlock.ini";
     app.historyPath = utf8(app.profile + L"\\Pulse-History.tsv");
     app.vaultPath = app.profile + L"\\Pulse-Vault.db";
-    WNDCLASSW wc{};
+    app.dpi = GetDpiForSystem();
+    WNDCLASSEXW wc{sizeof(wc)};
     wc.lpszClassName = L"PulseBrowser";
     wc.lpfnWndProc = Browser::dispatch;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    if (!RegisterClassW(&wc)) return;
-    app.dpi = GetDpiForSystem();
+    // Blood embeds the package icon as resource group 1.
+    auto loadIcon = [&](int metric) {
+        int size = GetSystemMetricsForDpi(metric, app.dpi);
+        return static_cast<HICON>(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1),
+                                            IMAGE_ICON, size, size, LR_SHARED));
+    };
+    wc.hIcon = loadIcon(SM_CXICON);
+    wc.hIconSm = loadIcon(SM_CXSMICON);
+    if (!RegisterClassExW(&wc)) return;
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     HWND window = CreateWindowExW(0, wc.lpszClassName, L"Pulse",

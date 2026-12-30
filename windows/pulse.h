@@ -32,9 +32,11 @@ extern "C" int pulse_clear_history(const char* path);
 
 enum Action { None, NewTab, CloseTab, Next, Previous, Address, Submit,
               Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds, History, Passwords,
-              Bookmark, Reopen, Downloads, FindPage, PrivateWindow, ClearData, Settings, Home, Menu };
+              Bookmark, Reopen, Downloads, FindPage, PrivateWindow, ClearData, Settings, Home, Menu,
+              HardReload };
 constexpr UINT RunAction = WM_APP + 1;
 constexpr UINT OpenPopup = WM_APP + 2;
+constexpr UINT CacheClearFailed = WM_APP + 4;
 constexpr UINT_PTR WarmTimer = 1;
 constexpr UINT_PTR VaultTimer = 2;
 Action shortcut(UINT key);
@@ -51,6 +53,9 @@ struct Tab {
     Action afterPrepare = None;
     wstring site;
     UINT64 navigationId = 0;
+    UINT64 faviconRequest = 0;
+    HICON favicon = nullptr;
+    void setFavicon(IStream* png);
     bool wwwPending = false;
     wstring wwwSource;
     unsigned blocked = 0;
@@ -58,7 +63,10 @@ struct Tab {
     bool draft = false, preparing = false, home = true, loading = false;
     bool back = false, forward = false;
     Clock::time_point started{};
-    ~Tab() { if (controller) controller->Close(); }
+    ~Tab() {
+        if (controller) controller->Close();
+        if (favicon) DestroyIcon(favicon);
+    }
 };
 
 using Page = std::shared_ptr<Tab>;
@@ -71,6 +79,7 @@ struct Browser {
     UINT dpi = 96;
     int width = 0, height = 0, first = 0, dragStart = 0;
     bool dragging = false, changingText = false, creating = false, painted = false;
+    bool overSidebar = false;
     Clock::time_point start = Clock::now();
     std::vector<Page> tabs;
     Page active, pressed;
@@ -94,6 +103,8 @@ struct Browser {
 
     ~Browser() { pulse_state_close(storage); DeleteObject(font); DeleteObject(field); }
     int px(int value) const { return MulDiv(value, dpi, 96); }
+    static constexpr int tabsHeight = 39, toolbarHeight = 82;
+    int contentTop() const { return toolbarHeight + (prefs.tabs_left ? 0 : tabsHeight); }
     int count() const { return static_cast<int>(tabs.size()); }
     int index(const Page& page) const {
         return static_cast<int>(std::find(tabs.begin(), tabs.end(), page) - tabs.begin());
@@ -124,6 +135,7 @@ struct Browser {
     void loadPending(Page page);
     void fail(Page page, const wchar_t* message);
     void events(Page page);
+    void requestFavicon(Page page);
     void installAdBlock(Page page);
     void setAdSite(Page page, const wstring& url);
     void toggleAds();

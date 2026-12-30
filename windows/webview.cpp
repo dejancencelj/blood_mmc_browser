@@ -180,6 +180,29 @@ void Browser::attach(Page page) {
     if (FAILED(hr)) ready(hr, nullptr);
 }
 
+void Browser::requestFavicon(Page page) {
+    ComPtr<ICoreWebView2_15> icons;
+    if (FAILED(page->view.As(&icons))) return;
+    const auto request = ++page->faviconRequest;
+    auto uri = readString([&](LPWSTR* s) { return icons->get_FaviconUri(s); });
+    if (uri.empty()) {
+        page->setFavicon(nullptr);
+        redraw();
+        return;
+    }
+    // A site may change its icon several times before the first request finishes.
+    auto ready = [this, weak = std::weak_ptr<Tab>(page), request](HRESULT result, IStream* png) -> HRESULT {
+        auto tab = weak.lock();
+        if (!tab || !window || tab->faviconRequest != request) return S_OK;
+        tab->setFavicon(SUCCEEDED(result) ? png : nullptr);
+        redraw();
+        return S_OK;
+    };
+    auto callback = Callback<ICoreWebView2GetFaviconCompletedHandler>(ready);
+    HRESULT hr = icons->GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, callback.Get());
+    if (FAILED(hr)) ready(hr, nullptr);
+}
+
 void Browser::events(Page page) {
     // WebView2 holds these callbacks until Close(). Keep only weak references
     // so closing a tab also releases the controller and all its event handlers.
@@ -191,6 +214,25 @@ void Browser::events(Page page) {
         passwordSettings->put_IsPasswordAutosaveEnabled(FALSE);
     EventRegistrationToken token{};
     installAdBlock(page);
+    ComPtr<ICoreWebView2_15> icons;
+    if (SUCCEEDED(page->view.As(&icons))) {
+        icons->add_FaviconChanged(Callback<ICoreWebView2FaviconChangedEventHandler>(
+            [this, weak](ICoreWebView2*, IUnknown*) -> HRESULT {
+                if (auto tab = weak.lock()) requestFavicon(tab);
+                return S_OK;
+            }).Get(), &token);
+    }
+    view->add_ContentLoading(Callback<ICoreWebView2ContentLoadingEventHandler>(
+        [this, weak](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs* args) -> HRESULT {
+            auto tab = weak.lock();
+            UINT64 id = 0;
+            if (tab && SUCCEEDED(args->get_NavigationId(&id)) && id == tab->navigationId) {
+                ++tab->faviconRequest;
+                tab->setFavicon(nullptr);
+                redraw();
+            }
+            return S_OK;
+        }).Get(), &token);
     view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
         [this, weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
             auto tab = weak.lock();
@@ -264,6 +306,7 @@ void Browser::events(Page page) {
                 original.swap(tab->wwwSource);
                 if (!success && !status && !original.empty() && connectionFailure(args) &&
                     pulse_retry_www(v, utf8(original).c_str())) return S_OK;
+                if (success && !tab->favicon) requestFavicon(tab);
                 if (!privateMode && success && (!status || (status >= 200 && status < 400))) {
                     auto title = readString([&](LPWSTR* s) { return v->get_DocumentTitle(s); });
                     historyWriteFailed = !pulse_record(historyPath.c_str(), utf8(url).c_str(), utf8(title).c_str());
@@ -330,7 +373,7 @@ void Browser::action(Action op) {
     case Menu: toolsMenu(false); return;
     case PrivateWindow: privateWindow(); return;
     case Settings: settings(); return;
-    case Downloads: case FindPage: case ClearData: webTool(op); return;
+    case Downloads: case FindPage: case ClearData: case HardReload: webTool(op); return;
     case CloseTab: close(active); return;
     case ToggleAds: toggleAds(); return;
     case History: showHistory(); return;

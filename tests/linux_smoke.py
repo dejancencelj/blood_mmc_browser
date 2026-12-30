@@ -17,16 +17,24 @@ class Page(BaseHTTPRequestHandler):
         requests.append((self.path, self.headers.get("Cookie")))
         body = f"<title>Page {self.path}</title><p>Pulse sample text</p>".encode()
         self.send_response(200)
-        if self.path == "/download":
+        cacheable = self.path in ("/cached.js", "/probe.js")
+        if cacheable:
+            body = b"/* cache test */"
+            self.send_header("Content-Type", "application/javascript")
+        elif self.path == "/download":
             body = b"Pulse download test"
             self.send_header("Content-Disposition", 'attachment; filename="pulse-test.txt"')
             self.send_header("Content-Type", "application/octet-stream")
         else:
             self.send_header("Content-Type", "text/html")
+            if self.path == "/cache-warm":
+                body += b'<script src="/probe.js"></script>'
+            if self.path in ("/cache-warm", "/cache-test"):
+                body += b'<script src="/cached.js"></script>'
         if self.path == "/first":
             self.send_header("Set-Cookie", "pulse=normal; Path=/")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "public, max-age=3600" if cacheable else "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -135,6 +143,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         x("windowfocus", main)
         assert "/private" not in history.read_text() and len(rows("bookmarks")) == 1
         print("PASS isolated private window")
+        go("/cache-warm")
+        wait("cache primed", lambda: ("/probe.js", "pulse=normal") in requests)
+        go("/cache-test")
+        assert requests.count(("/cached.js", "pulse=normal")) == 1
+        key("ctrl+F5")
+        wait("Ctrl+F5 refreshes resources and keeps cookies",
+             lambda: requests.count(("/cached.js", "pulse=normal")) == 2)
+        assert requests.count(("/cache-test", "pulse=normal")) == 2
+        go("/cache-warm")
+        wait("Ctrl+F5 evicts other cached resources",
+             lambda: requests.count(("/probe.js", "pulse=normal")) == 2)
         go("/download")
         focus("^Downloads")
         wait("download", lambda: any(p.read_bytes() == b"Pulse download test"
@@ -155,6 +174,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         go("/last")
         assert ("/last", None) in requests
         print("PASS cookies cleared")
+        key("ctrl+comma")
+        focus("^Settings")
+        key("alt+l")
+        key("Return")
+        wait("left sidebar saved", lambda: rows("prefs") and rows("prefs")[0][5] == 1)
+        x("windowfocus", main)
         key("ctrl+l")
         x("type", base + "/draft")
         close_window(main)
@@ -164,10 +189,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         main = start()
         wait("restore selected page", lambda: sum(path == "/last" for path, _ in requests) == 2)
         assert sum(path == "/first" for path, _ in requests) == 1
-        key("ctrl+Tab")
+        x("mousemove", "--window", main, "54", "26")
+        x("click", "1")
         wait("deferred background tab", lambda: sum(path == "/first" for path, _ in requests) == 2)
         key("ctrl+d")
         wait("remove bookmark", lambda: not rows("bookmarks"))
+        x("mousemove", "--window", main, "75", str(int(geometry["HEIGHT"]) - 25))
+        x("click", "1")
+        key("ctrl+w")
+        key("ctrl+comma")
+        focus("^Settings")
+        key("alt+l")
+        key("Return")
+        wait("return tabs to top", lambda: rows("prefs")[0][5] == 0)
+        x("windowfocus", main)
         # Optional local DNS fixture. Map the original names to 127.0.0.2
         # (connection refused) and the alternatives to 127.0.0.1.
         if os.environ.get("PULSE_TEST_WWW") == "1":

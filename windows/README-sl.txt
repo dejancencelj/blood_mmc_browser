@@ -15,6 +15,10 @@ in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
 Zaznamki, zavihki in nastavitve
 
 Nov zavihek odpreš s klikom na + za zadnjim zavihkom ali s Ctrl+T.
+Za navpične zavihke v Settings (Ctrl+,) označi Show tabs in the left sidebar
+in klikni Save. Položaj se ohrani tudi po ponovnem zagonu. Za vrnitev na vrh
+odstrani kljukico in shrani. Vrstni red zavihkov spremeniš z vlečenjem.
+
 Z zvezdico ali Ctrl+D dodaj oziroma odstrani prikazano stran. Zaznamek
 odpreš s klikom v vrstici. Dodatne zaznamke najdeš pod ».
 V meniju ··· izberi Settings ali pritisni Ctrl+, za izbiro iskalnika
@@ -101,6 +105,8 @@ Bližnjice
   Ctrl+Tab / Ctrl+Shift+Tab  Naslednji ali prejšnji zavihek
   Alt+levo / Alt+desno       Nazaj ali naprej
   Ctrl+R ali F5 / Esc        Osveži ali ustavi nalaganje
+  Ctrl+F5                    Izbriši predpomnilnik HTTP profila in osveži
+                             stran brez brisanja piškotkov
   Ctrl+plus / Ctrl+minus     Povečaj ali pomanjšaj prikaz
   Ctrl+0                     Ponastavi povečavo
 

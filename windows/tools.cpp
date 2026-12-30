@@ -23,6 +23,22 @@ ComPtr<ICoreWebView2Profile> webProfile(Page page) {
     return profile;
 }
 
+// Do not reload a replacement document if the user navigated during the clear.
+void reloadWithoutCache(std::weak_ptr<Tab> weak, UINT64 navigation) {
+    auto tab = weak.lock();
+    if (!tab || tab->home || tab->navigationId != navigation) return;
+    auto done = [weak, navigation](HRESULT result, LPCWSTR) -> HRESULT {
+        if (FAILED(result)) {
+            if (auto page = weak.lock(); page && page->navigationId == navigation)
+                page->view->Reload(); // The profile cache has already been cleared.
+        }
+        return S_OK;
+    };
+    auto callback = Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(done);
+    HRESULT hr = tab->view->CallDevToolsProtocolMethod(L"Page.reload", LR"({"ignoreCache":true})", callback.Get());
+    if (FAILED(hr)) done(hr, nullptr);
+}
+
 enum { Engine = 301, Homepage, Folder, Restore, TabsLeft };
 const wchar_t* engines[] = {L"Brave Search", L"DuckDuckGo", L"Google"};
 
@@ -229,18 +245,24 @@ void Browser::webTool(Action op) {
             if (SUCCEEDED(find->Start(options.Get(), Callback<ICoreWebView2FindStartCompletedHandler>(
                     [](HRESULT) -> HRESULT { return S_OK; }).Get()))) return;
         }
-    } else if (op == ClearData) {
-        if (MessageBoxW(window, L"Clear cookies and cache for this profile? You may be signed out of websites.",
+    } else if (op == ClearData || op == HardReload) {
+        if (op == ClearData && MessageBoxW(window, L"Clear cookies and cache for this profile? You may be signed out of websites.",
                         L"Clear cookies and cache", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
         ComPtr<ICoreWebView2Profile2> data;
         auto current = webProfile(active);
-        auto kinds = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES |
-            COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE);
+        auto kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE;
+        if (op == ClearData) kinds = static_cast<COREWEBVIEW2_BROWSING_DATA_KINDS>(kinds |
+            COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE);
+        auto done = [this, op, weak = std::weak_ptr<Tab>(active), navigation = active->navigationId]
+                    (HRESULT result) -> HRESULT {
+            if (!window) return S_OK;
+            if (op == ClearData) PostMessageW(window, WM_APP + 3, SUCCEEDED(result), 0);
+            else if (FAILED(result)) PostMessageW(window, CacheClearFailed, 0, 0);
+            else reloadWithoutCache(weak, navigation);
+            return S_OK;
+        };
         if (current && SUCCEEDED(current.As(&data)) && SUCCEEDED(data->ClearBrowsingData(kinds,
-            Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>([this](HRESULT result) -> HRESULT {
-                if (window) PostMessageW(window, WM_APP + 3, SUCCEEDED(result), 0);
-                return S_OK;
-            }).Get()))) return;
+            Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(done).Get()))) return;
     }
     MessageBoxW(window, L"Action unavailable. Check your WebView2 Runtime.", L"Pulse", MB_ICONWARNING);
 }

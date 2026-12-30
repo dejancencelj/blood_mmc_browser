@@ -429,6 +429,8 @@ fn on_load(v: u64, event: i32) needs { Ui, std.sys.Fs, std.sys.Clock, std.mem.Ar
     if page == 0 || Ui.get(page, c"home") != 0 { return }
     // WebKit emits FINISHED after a failure too. Only record committed loads.
     if event == 0 {
+        // A pending cache clear belongs to the previous document.
+        Ui.put(v, c"hard-reload", 0)
         Ui.put(v, c"try-www", Ui.get(v, c"www-pending"))
         Ui.put(v, c"www-pending", 0)
         Ui.put(v, c"committed", 0)

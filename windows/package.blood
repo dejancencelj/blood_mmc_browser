@@ -1,6 +1,7 @@
 Package {
     name: "pulse"
     version: "0.3.0"
+    windows: Windows { icon: "Pulse.ico", product: "Pulse", description: "Pulse Browser" }
     entry: "pulse.main"
     ffi: Ffi {
         symbols: ["pulse_*"]

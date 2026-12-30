@@ -94,6 +94,31 @@ static void clear_data(void) {
         WEBKIT_WEBSITE_DATA_DISK_CACHE | WEBKIT_WEBSITE_DATA_DOM_CACHE, 0, NULL, cleared, NULL);
 }
 
+static void cache_cleared(GObject *manager, GAsyncResult *result, gpointer data) {
+    GWeakRef *request = data;
+    WebKitWebView *view = g_weak_ref_get(request);
+    gboolean ok = webkit_website_data_manager_clear_finish(WEBKIT_WEBSITE_DATA_MANAGER(manager), result, NULL);
+    if (view && get(view, "hard-reload") == request) {
+        g_object_set_data(G_OBJECT(view), "hard-reload", NULL);
+        if (ok && gtk_widget_get_parent(GTK_WIDGET(view))) webkit_web_view_reload_bypass_cache(view);
+    }
+    g_clear_object(&view);
+    g_weak_ref_clear(request);
+    g_free(request);
+    if (!ok) notice(window, "Could not clear the browser cache.");
+}
+
+static void hard_reload(void) {
+    GtkWidget *page = current();
+    WebKitWebView *view = get(page, "home") ? NULL : get(page, "view");
+    if (view && get(view, "hard-reload")) return;
+    GWeakRef *request = g_new(GWeakRef, 1);
+    g_weak_ref_init(request, view);
+    if (view) g_object_set_data(G_OBJECT(view), "hard-reload", request);
+    webkit_website_data_manager_clear(webkit_web_context_get_website_data_manager(web_context()),
+        WEBKIT_WEBSITE_DATA_MEMORY_CACHE | WEBKIT_WEBSITE_DATA_DISK_CACHE, 0, NULL, cache_cleared, request);
+}
+
 void pulse_home(GtkWidget *page) {
     if (*prefs.home) pulse_open_page(book, page, prefs.home);
 }
@@ -436,6 +461,7 @@ int pulse_tool_key(guint key, guint mods) {
         if (shift && key == GDK_KEY_t) reopen();
         else if (shift && key == GDK_KEY_n) private_window();
         else if (shift && key == GDK_KEY_Delete) clear_data();
+        else if (key == GDK_KEY_F5) hard_reload();
         else if (key == GDK_KEY_d) toggle_bookmark();
         else if (key == GDK_KEY_j) downloads();
         else if (key == GDK_KEY_f) find_page();

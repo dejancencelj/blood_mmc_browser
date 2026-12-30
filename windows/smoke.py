@@ -20,7 +20,10 @@ user.SendMessageW.restype = w.LPARAM
 user.PostMessageW.argtypes = user.SendMessageW.argtypes
 user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
 user.GetClientRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
+user.ClientToScreen.argtypes = [w.HWND, c.POINTER(w.POINT)]
 user.GetDpiForWindow.argtypes = [w.HWND]
+user.GetClassLongPtrW.argtypes = [w.HWND, c.c_int]
+user.GetClassLongPtrW.restype = c.c_size_t
 user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 user.GetDlgItem.argtypes = [w.HWND, c.c_int]
 user.GetDlgItem.restype = w.HWND
@@ -39,7 +42,14 @@ class Page(BaseHTTPRequestHandler):
         mime = "text/html"
         body = ("<!doctype html><meta charset=utf-8><title>Loading</title>"
                 "<script>document.title = 'JS ' + location.pathname + ' č';</script>").encode()
-        if self.path == "/filter":
+        if self.path in ("/cache-warm", "/cache-test"):
+            # The probe is absent from the hard reload. Only eviction can refresh it.
+            if self.path == "/cache-warm":
+                body += b'<script src="/probe.js"></script>'
+            body += b'<script src="/cached.js"></script>'
+        elif self.path in ("/probe.js", "/cached.js"):
+            mime, body = "application/javascript", b"/* cache test */"
+        elif self.path == "/filter":
             body = b"""<!doctype html><title>Filter test</title>
                 <div class="ad-slot">Sample banner</div>
                 <script src="/ads/banner.js?v=1"></script>
@@ -69,7 +79,8 @@ class Page(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "pulse=normal; Max-Age=600; Path=/")
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        cacheable = self.path in ("/probe.js", "/cached.js")
+        self.send_header("Cache-Control", "public, max-age=3600" if cacheable else "no-store")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -124,6 +135,9 @@ def smoke(exe, base, profile, restart=False, private=False):
 
     try:
         hwnd = wait("window", find)
+        if not user.GetClassLongPtrW(hwnd, -14) or not user.GetClassLongPtrW(hwnd, -34):
+            raise RuntimeError("Missing large or small Pulse window icon")
+        print("PASS Pulse window icons")
         edit = wait("address bar", lambda: user.FindWindowExW(hwnd, None, "Edit", None))
         if not restart:
             wait("new tab", lambda: title().startswith("New tab"))
@@ -132,8 +146,11 @@ def smoke(exe, base, profile, restart=False, private=False):
         user.GetClientRect(hwnd, c.byref(rect))
         width = round(rect.right * 96 / dpi)
 
+        def coords_at(x, y):
+            return round(x*dpi/96) | (round(y*dpi/96) << 16)
+
         def click(x, y, msg=0x201):
-            coords = round(x*dpi/96) | (round(y*dpi/96) << 16)
+            coords = coords_at(x, y)
             user.PostMessageW(hwnd, msg, 1, coords)
             user.PostMessageW(hwnd, msg+1, 0, coords)
 
@@ -223,6 +240,17 @@ def smoke(exe, base, profile, restart=False, private=False):
             with sqlite3.connect(Path(profile) / "Pulse-Browser.db") as db:
                 return db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
 
+        def place_tabs(left, cancel=False):
+            action(23)
+            settings = wait("tab settings", lambda: find("#32770", "Settings – Pulse"))
+            box = wait("sidebar checkbox", lambda: user.GetDlgItem(settings, 305))
+            wait("current position", lambda: user.GetDlgItem(settings, 2) and
+                 user.SendMessageW(box, 0xF0, 0, 0) == int(not left))
+            user.SendMessageW(box, 0xF1, int(left), 0)
+            user.PostMessageW(settings, 0x111, 2 if cancel else 1, 0)
+            wait("tab settings closed", lambda: not find("#32770", "Settings – Pulse"))
+            assert rows("prefs")[0][5] == int(left != cancel)
+
         def load(path):
             type_address(base + path)
             key(13)
@@ -242,6 +270,12 @@ def smoke(exe, base, profile, restart=False, private=False):
             page("/restored")
             assert len(rows("tabs")) == 2 and rows("tabs")[1][1] == 1
             assert rows("prefs")[0][1] == 1 and len(rows("bookmarks")) == 1
+            assert rows("prefs")[0][5] == 1
+            click(50, 108)
+            page("/background")
+            place_tabs(False)
+            click(265, 23)
+            page("/restored")
             click(50, 23)
             page("/background")
             click(130, 104)
@@ -421,6 +455,16 @@ def smoke(exe, base, profile, restart=False, private=False):
             raise RuntimeError("Per-site request filtering failed")
         load("/cookie")
         wait("set cookie", lambda: title().startswith("/cookie "))
+        load("/cache-warm")
+        wait("cache primed", lambda: "/probe.js" in requests and "/cached.js" in requests)
+        load("/cache-test")
+        wait("cached page ready", lambda: history()[0][0].endswith("/cache-test"))
+        assert requests.count("/cached.js") == 1
+        action(26)  # HardReload, as posted by WebView2 for Ctrl+F5.
+        wait("Ctrl+F5 fetches fresh resources", lambda: requests.count("/cached.js") == 2)
+        assert requests.count("/cache-test") == 2
+        load("/cache-warm")
+        wait("Ctrl+F5 evicts other cached resources", lambda: requests.count("/probe.js") == 2)
         load("/check")
         wait("normal cookie available", lambda: title().startswith("/check pulse=normal"))
         smoke(exe, base, profile, private=True)
@@ -432,6 +476,30 @@ def smoke(exe, base, profile, restart=False, private=False):
         wait("select second tab", lambda: title().startswith("/check pulse=normal"))
         load("/restored")
         page("/restored")
+        visits = requests.count("/restored")
+        place_tabs(True, cancel=True)
+        place_tabs(True)
+        click(50, 187)  # Sidebar plus below two tabs.
+        page("/home")
+        click(min(232, max(152, width // 5))-25, 188)  # Third tab's close button.
+        page("/restored")
+        click(50, 108)
+        page("/background")
+        point = w.POINT(round(50*dpi/96), round(108*dpi/96))
+        assert user.ClientToScreen(hwnd, c.byref(point))
+        user.PostMessageW(hwnd, 0x20A, (-120 & 0xFFFF) << 16,
+                          (point.x & 0xFFFF) | ((point.y & 0xFFFF) << 16))
+        page("/restored")
+        for start, end in [(148, 108), (108, 148)]:
+            user.PostMessageW(hwnd, 0x201, 1, coords_at(50, start))
+            user.PostMessageW(hwnd, 0x200, 1, coords_at(50, end))
+            user.PostMessageW(hwnd, 0x202, 0, coords_at(50, end))
+            click(50, start)
+            page("/background")
+            click(50, end)
+            page("/restored")
+        assert requests.count("/restored") == visits
+        print("PASS sidebar plus, close, wheel and drag without reloading")
         type_address(base + "/unsent-draft")
         user.PostMessageW(hwnd, 0x10, 0, 0)
         if proc.wait(timeout=10) != 0:
@@ -456,6 +524,12 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory(prefix="Pulse-test-", ignore_cleanup_errors=True) as profile:
                 exe = str(Path(sys.argv[1]).resolve())
                 base = f"127.0.0.1:{server.server_port}"
+                # Upgrade a profile created before tab positioning was available.
+                with sqlite3.connect(Path(profile) / "Pulse-Browser.db") as db:
+                    db.execute("CREATE TABLE prefs(id INTEGER PRIMARY KEY, engine INTEGER, "
+                               "restore INTEGER, home TEXT, folder TEXT)")
+                    db.execute("INSERT INTO prefs VALUES (1, 0, 1, '', '')")
+                db.close()
                 smoke(exe, base, profile)
                 smoke(exe, base, profile, restart=True)
                 time.sleep(1)
