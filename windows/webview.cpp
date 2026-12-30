@@ -1,4 +1,5 @@
 #include "pulse.h"
+#include "game_gpu.h"
 #include <cmath>
 
 std::string utf8(const wstring& text) {
@@ -97,6 +98,7 @@ void Browser::navigate(const wstring& url) {
 }
 
 void Browser::loadPending(Page tab) {
+    if (tab->gameScalePending) return;
     if (tab->pending.empty()) return; // Warm controller, no address submitted.
     auto url = std::move(tab->pending);
     tab->pending.clear();
@@ -112,6 +114,32 @@ void Browser::loadPending(Page tab) {
     }
     if (active == tab && GetFocus() != edit)
         tab->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+}
+
+// WebView2 registers document-start scripts asynchronously. Wait for registration
+// before the first navigation so clicking the game on a cold tab also works.
+void Browser::configureGameScale(Page page) {
+    if (!page->view || page->gameScalePending) return;
+    if (!prefs.game_performance) {
+        if (!page->gameScaleScript.empty() &&
+            SUCCEEDED(page->view->RemoveScriptToExecuteOnDocumentCreated(page->gameScaleScript.c_str())))
+            page->gameScaleScript.clear();
+        return;
+    }
+    if (!page->gameScaleScript.empty()) return;
+    page->gameScalePending = true;
+    auto done = Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+        [this, weak = std::weak_ptr<Tab>(page)](HRESULT hr, LPCWSTR id) -> HRESULT {
+            auto tab = weak.lock();
+            if (!tab || !window) return S_OK;
+            tab->gameScalePending = false;
+            if (SUCCEEDED(hr) && id) tab->gameScaleScript = id;
+            if (!prefs.game_performance) configureGameScale(tab);
+            loadPending(tab);
+            return S_OK;
+        });
+    if (FAILED(page->view->AddScriptToExecuteOnDocumentCreated(wide(pulse_game_scale_script).c_str(), done.Get())))
+        page->gameScalePending = false;
 }
 
 // One browser environment per process. A burst of submissions during startup
@@ -156,6 +184,7 @@ void Browser::attach(Page page) {
         tab->controller = controller;
         controller->put_IsVisible(FALSE);
         events(tab);
+        configureGameScale(tab);
         applyFolder(tab);
         layout();
         timing("prepare controller", began);

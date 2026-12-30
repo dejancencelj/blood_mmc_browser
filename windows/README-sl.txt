@@ -18,6 +18,12 @@ Nov zavihek odpreš s klikom na + za zadnjim zavihkom ali s Ctrl+T.
 Na začetnem zaslonu v razdelku Games klikni Grand šverc avto LJ ali
 pritisni Tab in Enter. Igra se naloži šele ob izbiri. Če si nastavil svojo
 domačo stran, za vrnitev na začetni zaslon izprazni polje Home page.
+
+Grand šverc za 3D uporablja WebGL 2. Pulse privzeto zmanjša širino in višino
+izrisa igre na 80 %. Tako mora GPU izrisati 36 % manj slikovnih pik, slika
+pa je lahko nekoliko mehkejša. Za polno ločljivost v Settings (Ctrl+,)
+odstrani kljukico pri »Reduce GPU load in Grand šverc«, shrani in ponovno
+naloži igro s F5. Velikost okna in prikaz drugih spletnih mest ostaneta enaka.
 Desno od naslova je ikona s črto aktivnosti za Network. Puščica navzdol
 v pladenj odpre prenose (Ctrl+J). Ime in bližnjico vidiš ob prehodu z miško.
 Za navpične zavihke v Settings (Ctrl+,) označi Show tabs in the left sidebar

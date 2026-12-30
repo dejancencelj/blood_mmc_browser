@@ -126,7 +126,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         key("Escape")
         key("ctrl+comma")
         focus("^Settings")
-        key("Escape")
+        key("alt+g")
+        key("Return")
+        wait("game mode defaults on and can be disabled", lambda: rows("prefs") and rows("prefs")[0][6] == 0)
         x("windowfocus", main)
         key("ctrl+t")
         go("/second")
@@ -187,6 +189,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         key("alt+l")
         key("Return")
         wait("left sidebar saved", lambda: rows("prefs") and rows("prefs")[0][5] == 1)
+        assert rows("prefs")[0][6] == 0
         x("windowfocus", main)
         key("ctrl+l")
         x("type", base + "/draft")
@@ -196,6 +199,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         print("PASS saved open tabs without drafts")
         main = start()
         wait("restore selected page", lambda: sum(path == "/last" for path, _ in requests) == 2)
+        assert rows("prefs")[0][6] == 0
         assert sum(path == "/first" for path, _ in requests) == 1
         x("mousemove", "--window", main, "54", "26")
         x("click", "1")

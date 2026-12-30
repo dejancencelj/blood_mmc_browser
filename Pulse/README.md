@@ -18,6 +18,8 @@ Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127
 
 The default new tab shows a **Games** grid. Select [Grand šverc avto LJ](https://grandsverc.com/) to open it in the current tab. The cover is local and the game loads only on selection. A custom home page takes precedence. Clear the home page field in Settings to restore the grid.
 
+**Reduce GPU load in Grand šverc** is on by default. It scales the game's rendering width and height to 80%, reducing pixel count by 36% at the cost of some sharpness. The change is limited to the top-level HTTPS game site with or without `www`. WebKit retains its software fallback on systems without hardware acceleration. For native resolution, uncheck this option in **··· → Settings**, save and reload the game.
+
 For vertical tabs, open **··· → Settings**, check **Show tabs in the left sidebar** and click **Save**. The change applies immediately and persists across restarts. Uncheck the same option to return tabs to the top.
 
 If a domain cannot be resolved or the connection fails, Pulse tries once more with `www.` added or removed. It keeps the scheme, port, path, query and fragment. HTTP responses such as 404 do not trigger a retry.

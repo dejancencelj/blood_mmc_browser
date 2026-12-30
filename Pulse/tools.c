@@ -3,6 +3,7 @@
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
 #include "state.h"
+#include "game_gpu.h"
 
 extern void pulse_open_page(GtkNotebook *book, GtkWidget *page, const char *url);
 extern void pulse_downloads(GtkWindow *owner);
@@ -68,8 +69,44 @@ static WebKitWebContext *web_context(void) {
     return context;
 }
 
+static void configure_game_scale(WebKitWebView *view) {
+    WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(view);
+    WebKitUserScript *script = get(manager, "pulse-game-scale");
+    if (prefs.game_performance && !script) {
+        const char *sites[] = {"https://grandsverc.com/*", "https://www.grandsverc.com/*", NULL};
+        script = webkit_user_script_new(pulse_game_scale_script, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+                                        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, sites, NULL);
+        webkit_user_content_manager_add_script(manager, script);
+        g_object_set_data_full(G_OBJECT(manager), "pulse-game-scale", script, (GDestroyNotify)webkit_user_script_unref);
+    } else if (!prefs.game_performance && script) {
+        webkit_user_content_manager_remove_script(manager, script);
+        g_object_set_data(G_OBJECT(manager), "pulse-game-scale", NULL);
+    }
+}
+
+static void game_acceleration(WebKitWebView *view, WebKitLoadEvent event, gpointer unused) {
+    if (event != WEBKIT_LOAD_COMMITTED) return;
+    const char *uri = webkit_web_view_get_uri(view);
+    gboolean game = uri && (g_str_has_prefix(uri, "https://grandsverc.com/") ||
+                            g_str_has_prefix(uri, "https://www.grandsverc.com/"));
+    WebKitSettings *settings = webkit_web_view_get_settings(view);
+    int saved = GPOINTER_TO_INT(get(view, "prior-gpu-policy"));
+    if (game && !saved) {
+        WebKitHardwareAccelerationPolicy policy = webkit_settings_get_hardware_acceleration_policy(settings);
+        if (policy == WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER ||
+            policy == WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS) return;
+        g_object_set_data(G_OBJECT(view), "prior-gpu-policy", GINT_TO_POINTER(policy + 1));
+        webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS);
+    } else if (!game && saved) {
+        webkit_settings_set_hardware_acceleration_policy(settings, saved - 1);
+        g_object_set_data(G_OBJECT(view), "prior-gpu-policy", NULL);
+    }
+}
+
 GtkWidget *pulse_view(void) {
     GtkWidget *view = webkit_web_view_new_with_context(web_context());
+    configure_game_scale(WEBKIT_WEB_VIEW(view));
+    g_signal_connect(view, "load-changed", G_CALLBACK(game_acceleration), NULL);
     g_signal_connect(view, "resource-load-started", G_CALLBACK(pulse_network_started), NULL);
     return view;
 }
@@ -318,6 +355,9 @@ static void settings(void) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(restore), prefs.restore);
     GtkWidget *left = pack(box, gtk_check_button_new_with_mnemonic("Show tabs in the _left sidebar"), FALSE);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(left), prefs.tabs_left);
+    GtkWidget *game = pack(box, gtk_check_button_new_with_mnemonic("Reduce _GPU load in Grand šverc (80% render scale)"), FALSE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(game), prefs.game_performance);
+    pack(box, gtk_label_new("Reload the game to apply. Uncheck for full resolution."), FALSE);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
     gtk_widget_show_all(dialog);
     while (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK) {
@@ -325,6 +365,7 @@ static void settings(void) {
         next.engine = gtk_combo_box_get_active(GTK_COMBO_BOX(engine));
         next.restore = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(restore));
         next.tabs_left = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(left));
+        next.game_performance = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(game));
         if (g_strlcpy(next.home, gtk_entry_get_text(homepage), sizeof(next.home)) >= sizeof(next.home) ||
                 (*next.home && !pulse_valid_url(next.home))) {
             notice(GTK_WINDOW(dialog), "Enter an HTTP or HTTPS address without credentials.");
@@ -339,7 +380,14 @@ static void settings(void) {
             notice(GTK_WINDOW(dialog), "Could not save settings.");
             continue;
         }
+        gboolean game_changed = prefs.game_performance != next.game_performance;
         prefs = next;
+        if (game_changed) {
+            for (int i = 0; i < gtk_notebook_get_n_pages(book); ++i) {
+                WebKitWebView *view = get(gtk_notebook_get_nth_page(book, i), "view");
+                if (view) configure_game_scale(view);
+            }
+        }
         position_tabs();
         break;
     }

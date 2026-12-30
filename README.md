@@ -20,6 +20,10 @@ Za ročno namestitev prenesi [Pulse-windows-x64.zip](https://github.com/dejancen
 
 Odpri nov zavihek z **+** ali **Ctrl+T**. V razdelku **Games** klikni [Grand šverc avto LJ](https://grandsverc.com/). Igra se odpre v istem zavihku. Slika je vgrajena v Pulse, zato se brskalnik s spletno stranjo igre poveže šele ob izbiri. Če si nastavil drugo domačo stran, za prikaz iger izprazni polje za domačo stran v **Settings**.
 
+**Manjša obremenitev GPU-ja v igri Grand šverc** je privzeto vključena. Pulse za igro zmanjša širino in višino 3D-izrisa na 80 %. Pri površini 1440 × 810 tako igra izriše 1152 × 648 oziroma 36 % manj slikovnih pik na sličico. Slika je lahko nekoliko mehkejša. Izboljšanje hitrosti je odvisno od tega, kaj omejuje izris.
+
+Za polno ločljivost odpri **··· → Settings** (Ctrl+,), odstrani kljukico pri **Reduce GPU load in Grand šverc**, klikni **Save** in ponovno naloži igro s **F5**. Nastavitev vpliva samo na igro na `https://grandsverc.com/` in njeno različico z `www`. WebGL ostane na voljo tudi pri polni ločljivosti.
+
 | Bližnjica | Dejanje |
 | --- | --- |
 | Ctrl+T | Odpri nov zavihek. Enako naredi gumb **+** v vrstici zavihkov. |

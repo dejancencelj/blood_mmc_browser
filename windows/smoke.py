@@ -247,6 +247,7 @@ def smoke(exe, base, profile, restart=False, private=False):
             box = wait("sidebar checkbox", lambda: user.GetDlgItem(settings, 305))
             wait("current position", lambda: user.GetDlgItem(settings, 2) and
                  user.SendMessageW(box, 0xF0, 0, 0) == int(not left))
+            assert user.SendMessageW(user.GetDlgItem(settings, 306), 0xF0, 0, 0) == 0
             user.SendMessageW(box, 0xF1, int(left), 0)
             user.PostMessageW(settings, 0x111, 2 if cancel else 1, 0)
             wait("tab settings closed", lambda: not find("#32770", "Settings – Pulse"))
@@ -389,11 +390,16 @@ def smoke(exe, base, profile, restart=False, private=False):
         action(23)
         settings = wait("settings", lambda: find("#32770", "Settings – Pulse"))
         wait("settings ready", lambda: user.GetDlgItem(settings, 303) and user.GetDlgItem(settings, 2))
+        game = user.GetDlgItem(settings, 306)
+        assert game and user.SendMessageW(game, 0xF0, 0, 0) == 1
+        user.SendMessageW(game, 0xF1, 0, 0)
         user.SendMessageW(user.GetDlgItem(settings, 301), 0x14E, 1, 0)
         type_address("http://" + base + "/home", user.GetDlgItem(settings, 302))
         type_address(profile, user.GetDlgItem(settings, 303))
         user.PostMessageW(settings, 0x111, 1, 0)
         wait("saved settings", lambda: rows("prefs") and rows("prefs")[0][1] == 1)
+        assert rows("prefs")[0][6] == 0
+        print("PASS 80% game mode enabled after migration, native resolution saved")
         click(246, 22)
         page("/home")
         load("/closed")

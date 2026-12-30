@@ -39,7 +39,7 @@ void reloadWithoutCache(std::weak_ptr<Tab> weak, UINT64 navigation) {
     if (FAILED(hr)) done(hr, nullptr);
 }
 
-enum { Engine = 301, Homepage, Folder, Restore, TabsLeft };
+enum { Engine = 301, Homepage, Folder, Restore, TabsLeft, GamePerformance };
 const wchar_t* engines[] = {L"Brave Search", L"DuckDuckGo", L"Google"};
 
 INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
@@ -49,7 +49,7 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         SetWindowTextW(dialog, L"Settings – Pulse");
         RECT parent{};
         GetWindowRect(b.window, &parent);
-        int width = b.px(480), height = b.px(387);
+        int width = b.px(480), height = b.px(441);
         SetWindowPos(dialog, nullptr, parent.left+(parent.right-parent.left-width)/2,
             std::max(0L, parent.top+(parent.bottom-parent.top-height)/2), width, height, SWP_NOZORDER);
         auto child = [&](LPCWSTR type, LPCWSTR label, DWORD style, int id,
@@ -72,8 +72,12 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         CheckDlgButton(dialog, Restore, b.prefs.restore ? BST_CHECKED : BST_UNCHECKED);
         child(L"BUTTON", L"Show tabs in the &left sidebar", WS_TABSTOP | BS_AUTOCHECKBOX, TabsLeft, 16, 241, 425, 28);
         CheckDlgButton(dialog, TabsLeft, b.prefs.tabs_left ? BST_CHECKED : BST_UNCHECKED);
-        child(L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 254, 291, 90, 32);
-        child(L"BUTTON", L"Cancel", WS_TABSTOP, IDCANCEL, 352, 291, 90, 32);
+        child(L"BUTTON", L"Reduce &GPU load in Grand šverc (80% render scale)", WS_TABSTOP | BS_AUTOCHECKBOX,
+              GamePerformance, 16, 273, 425, 28);
+        CheckDlgButton(dialog, GamePerformance, b.prefs.game_performance ? BST_CHECKED : BST_UNCHECKED);
+        child(L"STATIC", L"Reload the game to apply. Uncheck for full resolution.", 0, -1, 34, 302, 405, 24);
+        child(L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 254, 345, 90, 32);
+        child(L"BUTTON", L"Cancel", WS_TABSTOP, IDCANCEL, 352, 345, 90, 32);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -84,6 +88,7 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
     next.engine = (int)SendDlgItemMessageW(dialog, Engine, CB_GETCURSEL, 0, 0);
     next.restore = IsDlgButtonChecked(dialog, Restore) == BST_CHECKED;
     next.tabs_left = IsDlgButtonChecked(dialog, TabsLeft) == BST_CHECKED;
+    next.game_performance = IsDlgButtonChecked(dialog, GamePerformance) == BST_CHECKED;
     auto value = [&](int id) {
         auto edit = GetDlgItem(dialog, id);
         wstring s(GetWindowTextLengthW(edit)+1, 0);
@@ -108,7 +113,9 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         MessageBoxW(dialog, L"Could not save settings.", L"Pulse", MB_ICONERROR);
         return TRUE;
     }
+    const bool gameChanged = b.prefs.game_performance != next.game_performance;
     b.prefs = next;
+    if (gameChanged) for (auto& page : b.tabs) b.configureGameScale(page);
     b.layout();
     for (auto& page : b.tabs) {
         if (page->view) { b.applyFolder(page); break; }

@@ -54,6 +54,8 @@ struct Tab {
     Action afterPrepare = None;
     wstring site;
     UINT64 navigationId = 0;
+    wstring gameScaleScript;
+    bool gameScalePending = false;
     std::unordered_map<wstring, int> networkStatus;
     UINT64 faviconRequest = 0;
     HICON favicon = nullptr;
@@ -139,6 +141,7 @@ struct Browser {
     void prepare(Page page);
     void attach(Page page);
     void loadPending(Page page);
+    void configureGameScale(Page page);
     void fail(Page page, const wchar_t* message);
     void events(Page page);
     void requestFavicon(Page page);
