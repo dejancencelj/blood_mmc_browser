@@ -33,7 +33,7 @@ extern "C" int pulse_clear_history(const char* path);
 enum Action { None, NewTab, CloseTab, Next, Previous, Address, Submit,
               Back, Forward, Reload, Stop, ZoomIn, ZoomOut, ResetZoom, ToggleAds, History, Passwords,
               Bookmark, Reopen, Downloads, FindPage, PrivateWindow, ClearData, Settings, Home, Menu,
-              HardReload };
+              HardReload, Network };
 constexpr UINT RunAction = WM_APP + 1;
 constexpr UINT OpenPopup = WM_APP + 2;
 constexpr UINT CacheClearFailed = WM_APP + 4;
@@ -74,6 +74,7 @@ struct Link { wstring url, title; };
 
 struct Browser {
     HWND window = nullptr, edit = nullptr;
+    HWND network = nullptr;
     HFONT font = nullptr;
     HBRUSH field = CreateSolidBrush(RGB(20,22,28));
     UINT dpi = 96;
@@ -140,6 +141,7 @@ struct Browser {
     void setAdSite(Page page, const wstring& url);
     void toggleAds();
     void showHistory();
+    void showNetwork();
     void showPasswords();
     void checkPasswords();
     void styleAds(Page page);

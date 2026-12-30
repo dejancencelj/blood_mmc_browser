@@ -154,6 +154,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         go("/cache-warm")
         wait("Ctrl+F5 evicts other cached resources",
              lambda: requests.count(("/probe.js", "pulse=normal")) == 2)
+        key("ctrl+shift+e")
+        focus("^Network")
+        time.sleep(1.1)
+        assert requests.count(("/cache-warm", "pulse=normal")) == 2
+        assert requests.count(("/probe.js", "pulse=normal")) == 2
+        key("Escape")
+        wait("Network closed", lambda: not x("search", "--onlyvisible", "--name", "^Network"))
+        x("windowfocus", main)
         go("/download")
         focus("^Downloads")
         wait("download", lambda: any(p.read_bytes() == b"Pulse download test"

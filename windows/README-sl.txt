@@ -89,11 +89,20 @@ za pogoste spletne pasice. Seznam se posodobi ob novi gradnji z novimi
 pravili. Oglasov, združenih z videoposnetkom ali vsebino same strani,
 ne more vedno ločiti od vsebine.
 
+Omrežne zahteve
+
+V meniju ··· izberi Network ali pritisni Ctrl+Shift+E. Okno se osvežuje
+vsako sekundo in sledi aktivnemu zavihku. Prikaže dokument in do 250 virov
+iz meritev strani. Velikost pomeni velikost telesa odgovora pred morebitnim
+razširjanjem stisnjenih podatkov. Pomišljaj pomeni, da podatek ni na voljo.
+Parametri za ? in del za # so skriti. Pulse seznama ne shranjuje.
+
 Bližnjice
   Ctrl+L                     Izberi naslov
   Ctrl+D                     Dodaj ali odstrani zaznamek
   Ctrl+Shift+T               Znova odpri zaprti zavihek
   Ctrl+J                     Preglej ali prekliči prenose, odpri datoteko
+  Ctrl+Shift+E               Prikaži omrežne zahteve strani
   Ctrl+F                     Poišči besedilo na strani
   Ctrl+Shift+N               Novo zasebno okno
   Ctrl+Shift+Delete          Izbriši piškotke in predpomnilnik

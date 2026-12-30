@@ -78,6 +78,7 @@ Action shortcut(UINT key) {
         case 'P': return down(VK_SHIFT) ? Passwords : None;
         case 'T': return down(VK_SHIFT) ? Reopen : NewTab;
         case 'D': return Bookmark;
+        case 'E': return down(VK_SHIFT) ? Network : None;
         case 'J': return Downloads;
         case 'F': return FindPage;
         case 'N': return down(VK_SHIFT) ? PrivateWindow : None;
@@ -591,6 +592,7 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        if (network) DestroyWindow(network);
         KillTimer(window, VaultTimer);
         KillTimer(window, WarmTimer);
         pressed.reset();
@@ -651,6 +653,7 @@ static void runWindow() {
     if (app.active->home && !app.active->loading) app.selectAddress();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (app.network && IsDialogMessageW(app.network, &msg)) continue;
         if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&
             (msg.hwnd == window || msg.hwnd == app.edit)) {
             Action op = shortcut((UINT)msg.wParam);

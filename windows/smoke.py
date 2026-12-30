@@ -465,8 +465,20 @@ def smoke(exe, base, profile, restart=False, private=False):
         assert requests.count("/cache-test") == 2
         load("/cache-warm")
         wait("Ctrl+F5 evicts other cached resources", lambda: requests.count("/probe.js") == 2)
+        action(27)  # Network
+        network = wait("Network window", lambda: find("#32770", "Network – Pulse"))
+        listing = wait("Network list", lambda: user.GetDlgItem(network, 402))
+        def network_ready():
+            buf = c.create_unicode_buffer(256)
+            user.SendMessageW(user.GetDlgItem(network, 401), 0xD, len(buf), c.addressof(buf))
+            return "Page load" in buf.value and " B" in buf.value and user.SendMessageW(listing, 0x1004, 0, 0)
+        wait("Network shows page, scripts, size and timing", lambda: network_ready() >= 3)
+        assert requests.count("/cache-warm") == 2 and requests.count("/probe.js") == 2
         load("/check")
         wait("normal cookie available", lambda: title().startswith("/check pulse=normal"))
+        wait("Network follows navigation", lambda: 0 < network_ready() < 3)
+        user.PostMessageW(network, 0x111, 2, 0)
+        wait("Network closed", lambda: not find("#32770", "Network – Pulse"))
         smoke(exe, base, profile, private=True)
         click(50, 23)
         wait("select background tab", lambda: "127.0.0.1" in title())

@@ -377,6 +377,7 @@ void Browser::action(Action op) {
     case CloseTab: close(active); return;
     case ToggleAds: toggleAds(); return;
     case History: showHistory(); return;
+    case Network: showNetwork(); return;
     case Passwords: showPasswords(); return;
     case Next: case Previous:
         activate(tabs[pulse_cycle(index(active), count(), op == Next ? 1 : -1)]);

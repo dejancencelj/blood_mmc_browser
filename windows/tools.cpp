@@ -170,6 +170,7 @@ void Browser::toolsMenu(bool overflow) {
         AppendMenuW(menu, closed.empty() ? MF_GRAYED : MF_STRING, Reopen, L"Reopen closed tab\tCtrl+Shift+T");
         AppendMenuW(menu, active->home ? MF_GRAYED : MF_STRING, FindPage, L"Find on page\tCtrl+F");
         AppendMenuW(menu, MF_STRING, Downloads, L"Downloads\tCtrl+J");
+        AppendMenuW(menu, MF_STRING, Network, L"Network\tCtrl+Shift+E");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, ClearData, L"Clear cookies and cache…\tCtrl+Shift+Del");
         AppendMenuW(menu, privateMode ? MF_GRAYED : MF_STRING, Settings, L"Settings…\tCtrl+,");

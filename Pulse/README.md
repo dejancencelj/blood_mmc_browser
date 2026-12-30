@@ -26,6 +26,8 @@ Closing the window saves open web addresses and the selected tab. On restart Pul
 
 Private windows use an ephemeral WebKit context with separate cookies. Pulse skips history and session writes, and bookmarks are read-only. Files you download remain on disk.
 
+Open **··· → Network** to inspect the active page. The list refreshes every second while open and shows the document plus up to 250 resources available in the page’s timing buffer. Size is the encoded response body size, excluding headers. A dash means the browser did not expose a measurement. Pulse omits query strings and fragments and does not save the list.
+
 Press **Ctrl+H** or click the clock to see the last 250 distinct URLs across tabs, most recent first. Filter by title or address and double-click a result or choose **Open** to revisit it in the current tab.
 
 Pulse stores page titles, full URLs (including search terms) and last visit times as plain text in `$XDG_DATA_HOME/pulse/history.tsv`, normally `~/.local/share/pulse/history.tsv`. Choose **Clear history…** and confirm to delete that list. Cookies, cache and back/forward navigation in open tabs are unaffected.
@@ -36,6 +38,7 @@ Pulse stores page titles, full URLs (including search terms) and last visit time
 | Ctrl+D | Add or remove a bookmark |
 | Ctrl+Shift+T | Reopen a closed tab |
 | Ctrl+J | Downloads |
+| Ctrl+Shift+E | Show network requests, HTTP status, size and duration |
 | Ctrl+F | Find in page. Enter / Shift+Enter move between matches. Esc closes the bar. |
 | Ctrl+Shift+N | Private window |
 | Ctrl+Shift+Delete | Clear cookies and cache after confirmation |

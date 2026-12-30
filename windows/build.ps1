@@ -80,9 +80,9 @@ try {
         & "$build\vault_test.exe" "$build\vault-test-$([guid]::NewGuid()).db"
         if ($LASTEXITCODE) { throw 'Vault tests failed' }
     }
-    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$root\Pulse" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp" "$PSScriptRoot\passwords.cpp" "$PSScriptRoot\tools.cpp"
+    cl.exe /nologo /MT /c /O2 /EHsc /std:c++17 /utf-8 /W4 "/I$project" "/I$root\Pulse" "/I$build\webview2\build\native\include" "$PSScriptRoot\window.cpp" "$PSScriptRoot\webview.cpp" "$PSScriptRoot\adblock.cpp" "$PSScriptRoot\history.cpp" "$PSScriptRoot\passwords.cpp" "$PSScriptRoot\tools.cpp" "$PSScriptRoot\network.cpp"
     if ($LASTEXITCODE) { throw 'Native compilation failed' }
-    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj vault.obj passwords.obj state.obj tools.obj
+    lib.exe /nologo /out:lib\nativepulse.lib window.obj webview.obj adblock.obj history.obj vault.obj passwords.obj state.obj tools.obj network.obj
     if ($LASTEXITCODE) { throw 'Native library failed' }
     blood check
     if ($LASTEXITCODE) { throw 'Blood check failed' }

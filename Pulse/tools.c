@@ -6,6 +6,8 @@
 
 extern void pulse_open_page(GtkNotebook *book, GtkWidget *page, const char *url);
 extern void pulse_downloads(GtkWindow *owner);
+extern void pulse_network(GtkWindow *owner, GtkNotebook *tabs);
+extern void pulse_network_started(WebKitWebView *, WebKitWebResource *, WebKitURIRequest *, gpointer);
 extern void pulse_download_started(WebKitWebContext *, WebKitDownload *, PulsePrefs *);
 
 static GtkNotebook *book;
@@ -66,7 +68,11 @@ static WebKitWebContext *web_context(void) {
     return context;
 }
 
-GtkWidget *pulse_view(void) { return webkit_web_view_new_with_context(web_context()); }
+GtkWidget *pulse_view(void) {
+    GtkWidget *view = webkit_web_view_new_with_context(web_context());
+    g_signal_connect(view, "resource-load-started", G_CALLBACK(pulse_network_started), NULL);
+    return view;
+}
 
 static void private_window(void) {
     char *args[] = {"/proc/self/exe", NULL};
@@ -403,6 +409,7 @@ static void menu_item(GtkWidget *menu, const char *label, GCallback cb) {
 }
 
 static void downloads(void) { pulse_downloads(window); }
+static void network(void) { pulse_network(window, book); }
 
 void pulse_toolbar(GtkWidget *page, GtkWidget *bar) {
     GtkWidget *tools = pack(bar, gtk_menu_button_new(), FALSE);
@@ -413,6 +420,7 @@ void pulse_toolbar(GtkWidget *page, GtkWidget *bar) {
     menu_item(menu, "Reopen closed tab    Ctrl+Shift+T", G_CALLBACK(reopen));
     menu_item(menu, "Find on page    Ctrl+F", G_CALLBACK(find_page));
     menu_item(menu, "Downloads    Ctrl+J", G_CALLBACK(downloads));
+    menu_item(menu, "Network    Ctrl+Shift+E", G_CALLBACK(network));
     menu_item(menu, "Clear cookies and cache…    Ctrl+Shift+Del", G_CALLBACK(clear_data));
     if (!private_mode) menu_item(menu, "Settings…    Ctrl+,", G_CALLBACK(settings));
     gtk_widget_show_all(menu);
@@ -460,6 +468,7 @@ int pulse_tool_key(guint key, guint mods) {
     if (mods & GDK_CONTROL_MASK) {
         if (shift && key == GDK_KEY_t) reopen();
         else if (shift && key == GDK_KEY_n) private_window();
+        else if (shift && key == GDK_KEY_e) network();
         else if (shift && key == GDK_KEY_Delete) clear_data();
         else if (key == GDK_KEY_F5) hard_reload();
         else if (key == GDK_KEY_d) toggle_bookmark();

@@ -12,6 +12,7 @@ Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter im
 | Ctrl+D | Dodaj ali odstrani zaznamek za prikazano stran. Enako naredi zvezdica. |
 | Ctrl+Shift+T | Znova odpri zadnji zaprti zavihek v tem oknu. |
 | Ctrl+J | Prikaži prenose, spremljaj napredek, prekliči prenos ali odpri datoteko. |
+| Ctrl+Shift+E | Prikaži omrežne zahteve strani, status HTTP, velikost in čas nalaganja. |
 | Ctrl+F | Poišči in označi besedilo na strani. Enter in Shift+Enter izbereta naslednji ali prejšnji zadetek. |
 | Ctrl+Shift+N | Odpri zasebno okno. |
 | Ctrl+Shift+Delete | Po potrditvi izbriši piškotke in predpomnilnik trenutnega profila. |
@@ -19,6 +20,8 @@ Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter im
 | F5 ali Ctrl+R | Običajno osveži stran. |
 | Ctrl+, | Nastavi položaj zavihkov, iskalnik, domačo stran, mapo za prenose in obnovitev seje. |
 | Alt+Home | Odpri domačo stran. |
+
+Okno **··· → Network** sledi aktivnemu zavihku in se osveži vsako sekundo. Prikaže dokument in do 250 virov, za katere stran hrani meritve. Velikost zajema telo odgovora brez glav, pri stisnjeni vsebini pa velikost pred razširitvijo. Pomišljaj pomeni, da podatek ni na voljo. Parametri za `?` in del za `#` so skriti. Pulse seznama ne shranjuje.
 
 Za **zavihke na levi** odpri **··· → Settings**, označi **Show tabs in the left sidebar** in klikni **Save**. Položaj se spremeni takoj in ostane izbran tudi po ponovnem zagonu. Če želiš zavihke spet zgoraj, odstrani kljukico in shrani.
 
