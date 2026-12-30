@@ -23,7 +23,7 @@ ComPtr<ICoreWebView2Profile> webProfile(Page page) {
     return profile;
 }
 
-enum { Engine = 301, Homepage, Folder, Restore };
+enum { Engine = 301, Homepage, Folder, Restore, TabsLeft };
 const wchar_t* engines[] = {L"Brave Search", L"DuckDuckGo", L"Google"};
 
 INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
@@ -33,7 +33,7 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         SetWindowTextW(dialog, L"Settings – Pulse");
         RECT parent{};
         GetWindowRect(b.window, &parent);
-        int width = b.px(480), height = b.px(355);
+        int width = b.px(480), height = b.px(387);
         SetWindowPos(dialog, nullptr, parent.left+(parent.right-parent.left-width)/2,
             std::max(0L, parent.top+(parent.bottom-parent.top-height)/2), width, height, SWP_NOZORDER);
         auto child = [&](LPCWSTR type, LPCWSTR label, DWORD style, int id,
@@ -54,8 +54,10 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         child(L"EDIT", wide(b.prefs.folder).c_str(), input, Folder, 16, 166, 426, 26);
         child(L"BUTTON", L"&Restore open tabs at startup", WS_TABSTOP | BS_AUTOCHECKBOX, Restore, 16, 209, 425, 28);
         CheckDlgButton(dialog, Restore, b.prefs.restore ? BST_CHECKED : BST_UNCHECKED);
-        child(L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 254, 259, 90, 32);
-        child(L"BUTTON", L"Cancel", WS_TABSTOP, IDCANCEL, 352, 259, 90, 32);
+        child(L"BUTTON", L"Show tabs in the &left sidebar", WS_TABSTOP | BS_AUTOCHECKBOX, TabsLeft, 16, 241, 425, 28);
+        CheckDlgButton(dialog, TabsLeft, b.prefs.tabs_left ? BST_CHECKED : BST_UNCHECKED);
+        child(L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 254, 291, 90, 32);
+        child(L"BUTTON", L"Cancel", WS_TABSTOP, IDCANCEL, 352, 291, 90, 32);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -65,6 +67,7 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
     PulsePrefs next{};
     next.engine = (int)SendDlgItemMessageW(dialog, Engine, CB_GETCURSEL, 0, 0);
     next.restore = IsDlgButtonChecked(dialog, Restore) == BST_CHECKED;
+    next.tabs_left = IsDlgButtonChecked(dialog, TabsLeft) == BST_CHECKED;
     auto value = [&](int id) {
         auto edit = GetDlgItem(dialog, id);
         wstring s(GetWindowTextLengthW(edit)+1, 0);
@@ -90,6 +93,7 @@ INT_PTR CALLBACK settingsProc(HWND dialog, UINT msg, WPARAM w, LPARAM l) {
         return TRUE;
     }
     b.prefs = next;
+    b.layout();
     for (auto& page : b.tabs) {
         if (page->view) { b.applyFolder(page); break; }
     }
@@ -154,7 +158,7 @@ void Browser::toolsMenu(bool overflow) {
         AppendMenuW(menu, MF_STRING, ClearData, L"Clear cookies and cache…\tCtrl+Shift+Del");
         AppendMenuW(menu, privateMode ? MF_GRAYED : MF_STRING, Settings, L"Settings…\tCtrl+,");
     }
-    POINT point{width-px(8), px(120)};
+    POINT point{width-px(8), px(contentTop()-1)};
     ClientToScreen(window, &point);
     UINT id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN, point.x, point.y, 0, window, nullptr);
     DestroyMenu(menu);

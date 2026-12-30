@@ -103,6 +103,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
     try:
         main = start()
         go("/first")
+        geometry = dict(line.split("=", 1) for line in
+                        x("getwindowgeometry", "--shell", main).splitlines())
+        x("mousemove", "--window", main, str(int(geometry["WIDTH"]) - 26), "22")
+        x("click", "1")
+        # A new tab has a fresh address bar. Closing it must leave the first page open.
+        key("ctrl+w")
+        wait("tab strip plus keeps the first page", lambda: x("search", "--onlyvisible", "--name", "^Pulse$"))
         key("ctrl+d")
         wait("bookmark", lambda: len(rows("bookmarks")) == 1)
         key("ctrl+f")
@@ -161,6 +168,19 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server, tempfile.TemporaryDi
         wait("deferred background tab", lambda: sum(path == "/first" for path, _ in requests) == 2)
         key("ctrl+d")
         wait("remove bookmark", lambda: not rows("bookmarks"))
+        # Optional local DNS fixture. Map the original names to 127.0.0.2
+        # (connection refused) and the alternatives to 127.0.0.1.
+        if os.environ.get("PULSE_TEST_WWW") == "1":
+            for original, alternate in [("add-www.test", "www.add-www.test"),
+                                        ("www.strip-www.test", "strip-www.test")]:
+                suffix = f":{server.server_port}/retry/{original}?q=a%2Fb#section"
+                key("ctrl+l")
+                x("type", "--delay", "4", "http://" + original + suffix)
+                key("Return")
+                wait("www retry to " + alternate,
+                     lambda: history.read_text().startswith("http://" + alternate + suffix + "\t"))
+                assert "http://" + original + suffix not in history.read_text()
+                assert requests.count(("/retry/" + original + "?q=a%2Fb", None)) == 1
         close_window(main)
         assert proc.wait(timeout=6) == 0
         print("PASS clean exit")

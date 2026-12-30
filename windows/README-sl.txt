@@ -7,11 +7,14 @@ in znova zaženi Pulse.
 
 V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter.
 Pulse za običajne domene uporabi HTTPS, za localhost in 127.0.0.1 pa HTTP.
+Če povezava z domeno ne uspe, Pulse enkrat poskusi še z dodanim ali
+odstranjenim www. Pri tem ohrani protokol, vrata, pot in parametre.
 Privzeti iskalnik je Brave Search. Podatki spletnih mest
 in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
 
 Zaznamki, zavihki in nastavitve
 
+Nov zavihek odpreš s klikom na + za zadnjim zavihkom ali s Ctrl+T.
 Z zvezdico ali Ctrl+D dodaj oziroma odstrani prikazano stran. Zaznamek
 odpreš s klikom v vrstici. Dodatne zaznamke najdeš pod ».
 V meniju ··· izberi Settings ali pritisni Ctrl+, za izbiro iskalnika

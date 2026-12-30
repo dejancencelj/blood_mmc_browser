@@ -65,6 +65,9 @@ extern service Ui {
     fn activate_row_cb() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     fn notebook() -> u64 = "gtk_notebook_new"
     fn scrollable(w: u64, on: i32) = "gtk_notebook_set_scrollable"
+    fn tab_action(book: u64, button: u64, side: i32) = "gtk_notebook_set_action_widget"
+    @c_symbol("pulse_new_tab")
+    fn new_tab_cb() -> std.ffi.CFn<fn(u64, u64) -> ()>
     fn append(w: u64, child: u64, header: u64) -> i32 = "gtk_notebook_append_page"
     fn reorder(w: u64, child: u64, on: i32) = "gtk_notebook_set_tab_reorderable"
     fn count(w: u64) -> i32 = "gtk_notebook_get_n_pages"
@@ -135,7 +138,8 @@ extern service Ui {
     @c_symbol("pulse_load")
     fn load_cb() -> std.ffi.CFn<fn(u64, i32, u64) -> ()>
     @c_symbol("pulse_load_failed")
-    fn failed_cb() -> std.ffi.CFn<fn(u64, i32, u64, u64, u64) -> i32>
+    fn failed_cb() -> std.ffi.CFn<fn(u64, i32, std.ffi.CStr, u64, u64) -> i32>
+    fn connection_failure(error: u64) -> i32 = "pulse_connection_failure"
     fn warm(v: u64, empty: std.ffi.CStr, len: i64, world: u64, source: u64, cancel: u64, callback: u64, data: u64) = "webkit_web_view_evaluate_javascript"
     fn view() -> u64 = "pulse_view"
     fn load(v: u64, uri: std.ffi.CStr) = "webkit_web_view_load_uri"

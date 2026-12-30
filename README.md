@@ -8,6 +8,7 @@ Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter im
 
 | Bližnjica | Dejanje |
 | --- | --- |
+| Ctrl+T | Odpri nov zavihek. Enako naredi gumb **+** v vrstici zavihkov. |
 | Ctrl+D | Dodaj ali odstrani zaznamek za prikazano stran. Enako naredi zvezdica. |
 | Ctrl+Shift+T | Znova odpri zadnji zaprti zavihek v tem oknu. |
 | Ctrl+J | Prikaži prenose, spremljaj napredek, prekliči prenos ali odpri datoteko. |
@@ -26,6 +27,8 @@ Zaznamki, nastavitve in naslovi seje so lokalno shranjeni brez šifriranja v `Pu
 ## Iskanje in zgodovina
 
 V naslovno vrstico vpiši spletni naslov ali iskalni niz in pritisni Enter. Pulse iskalni niz pošlje izbranemu iskalniku. Privzeti je **Brave Search**, na izbiro sta še DuckDuckGo in Google.
+
+Če Pulse ne najde domene ali ne more vzpostaviti povezave, enkrat poskusi še z dodanim ali odstranjenim `www.`. Tako na primer ob nedosegljivem `https://rtvslo.si/` poskusi odpreti `https://www.rtvslo.si/` in obratno. Pri tem ohrani protokol, vrata, pot, parametre in del za `#`. Odgovor strežnika, kot je 404, ne sproži ponovnega poskusa.
 
 S **Ctrl+H** ali klikom na uro odpri zgodovino vseh zavihkov. Poišči stran po naslovu ali URL-ju in jo odpri z dvoklikom ali gumbom **Open**. Pulse lokalno shrani zadnjih 250 različnih URL-jev, naslove strani in čas zadnjega obiska. Seznam ostane na voljo tudi po ponovnem zagonu. Z gumbom **Clear history…** in potrditvijo izbrišeš seznam. Piškotki, predpomnilnik in pomik nazaj ali naprej v odprtih zavihkih ostanejo nespremenjeni.
 
@@ -65,7 +68,7 @@ Set-Location .\blood_mmc_browser
 pwsh -NoProfile -File .\windows\build.ps1
 ```
 
-Ob prvi gradnji [skripta](windows/build.ps1) prenese približno 535 MB orodij in knjižnic. V mapo `build\` razširi Blood 0.0.26, LLVM 19.1.7, libsodium 1.0.23 in WebView2 SDK. Pred razširitvijo preveri kontrolne vsote SHA-256. Pri naslednjih gradnjah že prenesena orodja uporabi znova.
+Ob prvi gradnji [skripta](windows/build.ps1) prenese približno 537 MB orodij in knjižnic. V mapo `build\` razširi [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), LLVM 19.1.7, libsodium 1.0.23 in WebView2 SDK. Pred razširitvijo preveri kontrolne vsote SHA-256. Vsako različico prevajalnika Blood shrani v svojo mapo, zato ob nadgradnji ni treba brisati prejšnje različice.
 
 Skripta samodejno izvede `blood check`, `blood lint` in `blood test`. Po uspešni gradnji izpiše poti in kontrolni vsoti za `Pulse.exe` in `Pulse-windows-x64.zip`.
 

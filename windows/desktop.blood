@@ -5,7 +5,19 @@ namespace pulse
 extern service Ui {
     fn run() = "pulse_run"
     fn load(window: u64, url: std.ffi.CStr) = "pulse_load"
+    fn retry(view: u64, url: std.ffi.CStr) -> i32 = "pulse_navigate_view"
     fn history_row(list: u64, url: std.ffi.CStr, title: std.ffi.CStr, stamp: std.ffi.CStr) = "pulse_history_row"
+}
+
+@c_fn("pulse_retry_www")
+pub fn retry_www(view: u64, input: std.ffi.CStr) -> i32 needs { Ui } {
+    provide { std.mem.Arena } {
+        try {
+            let url = www_alternative(input.to_str()?)
+            if url.is_empty() { return 0 }
+            return Ui.retry(view, std.ffi.CStr.from_str(url)?)
+        } catch { std.Malformed { .. } => { return 0 } }
+    }
 }
 
 pub fn main() {

@@ -13,14 +13,21 @@ namespace {
 constexpr int barHeight = 121, linkWidth = 136;
 int linkSlots(int width) { return std::max(0, (width - 249) / linkWidth); }
 struct Strip {
-    int width, slots, size;
+    static constexpr int plusWidth = 36;
+    int width, slots, size, plusX;
     explicit Strip(const Browser& b) {
         width = MulDiv(b.width, 96, b.dpi);
-        slots = max(1, (width - 16) / 116);
-        size = min(220, (width - 16) / max(1, min(slots, b.count())));
+        const int space = max(1, width - 16 - plusWidth);
+        slots = max(1, space / 116);
+        const int visible = min(slots, b.count());
+        size = min(220, space / max(1, visible));
+        plusX = left(visible) + plusWidth / 2;
     }
     int left(int slot) const { return 8 + slot * size; }
     int hit(int x) const { return x < 8 ? -1 : (x - 8) / size; }
+    bool onPlus(int x, int y) const {
+        return x >= plusX - plusWidth / 2 && x < plusX + plusWidth / 2 && y >= 5 && y < 39;
+    }
 };
 
 bool down(UINT key) { return (GetKeyState(key) & 0x8000) != 0; }
@@ -237,6 +244,10 @@ void Browser::paint(HDC dest) {
             g.DrawLine(&closePen, x+tw-21, 19, x+tw-13, 27);
             g.DrawLine(&closePen, x+tw-21, 27, x+tw-13, 19);
         }
+        if (strip.onPlus(mx, my)) fill(Color(66,71,84), strip.plusX-15, 7, 30, 30, 8);
+        Pen tabPlus(ink, 1.8f);
+        g.DrawLine(&tabPlus, strip.plusX-7, 22, strip.plusX+7, 22);
+        g.DrawLine(&tabPlus, strip.plusX, 15, strip.plusX, 29);
         fill(bar, 0, 39, W+1, barHeight-39);
         fill(Color(29,31,40), 0, 88, W+1, 33);
         auto item = [&](const wstring& label, int x, int w, Color color, int size = 13) {
@@ -421,7 +432,9 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         int y = MulDiv(GET_Y_LPARAM(l), 96, dpi);
         Strip strip(*this);
         int slot = strip.hit(x);
-        if (y < 39 && slot >= 0 && slot < strip.slots && first + slot < count()) {
+        if (msg == WM_LBUTTONDOWN && strip.onPlus(x, y)) {
+            action(NewTab);
+        } else if (y < 39 && slot >= 0 && slot < strip.slots && first + slot < count()) {
             auto tab = tabs[first+slot];
             if (msg == WM_MBUTTONDOWN || x > strip.left(slot+1)-31) close(tab);
             else {

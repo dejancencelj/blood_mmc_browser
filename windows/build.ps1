@@ -27,9 +27,12 @@ if (!(Test-Path "$sodiumDir\x64\Release\v143\static\libsodium.lib")) {
 }
 $license = Get-PulseDependency 'sodium-LICENSE.txt' 'https://raw.githubusercontent.com/jedisct1/libsodium/1.0.23-RELEASE/LICENSE' '508A76D186356C0DD807A670EF510964F8724557024796A2C426C6C0E19AB683'
 Copy-Item -LiteralPath $license -Destination "$out\licenses"
-if (!(Test-Path "$build\blood\bin\blood.exe")) {
-    $file = Get-PulseDependency 'blood.zip' 'https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-windows-x86_64.zip' '99CE754484151E748BB0A02D67C5E2889C25BA56F1B1A805A28BC4D96D3F3CBB'
-    Expand-Archive -LiteralPath $file -DestinationPath "$build\blood" -Force
+$bloodVersion = '0.0.28'
+$bloodDir = Join-Path $build "blood-$bloodVersion"
+if (!(Test-Path -LiteralPath "$bloodDir\bin\blood.exe")) {
+    $name = "blood-$bloodVersion-windows-x86_64.zip"
+    $file = Get-PulseDependency $name "https://github.com/anomalyco/blood/releases/download/v$bloodVersion/$name" '096AB95093B94792736121437F43F5EED7A240D14030196C126DB79DD1F6AA0B'
+    Expand-Archive -LiteralPath $file -DestinationPath $bloodDir -Force
 }
 if (!(Test-Path "$build\webview2\build\native\x64\WebView2LoaderStatic.lib")) {
     $file = Get-PulseDependency 'webview2.zip' 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg' 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'
@@ -53,7 +56,7 @@ cmd.exe /d /c "call `"$vcvars`" >nul && set" | ForEach-Object {
     }
 }
 if ($LASTEXITCODE) { throw 'Could not load x64 build tools' }
-$env:PATH = "$build\blood\bin;$build\llvm\bin;$env:PATH"
+$env:PATH = "$bloodDir\bin;$build\llvm\bin;$env:PATH"
 $env:BLOOD_CPU = 'x86-64'
 # Blood requires its cache outside the Git checkout. Keep its default or the user's override.
 Copy-Item -LiteralPath "$root\Pulse\main.blood", "$root\Pulse\history.blood", "$PSScriptRoot\desktop.blood", "$PSScriptRoot\package.blood" -Destination $project
@@ -97,8 +100,8 @@ Copy-Item -LiteralPath "$PSScriptRoot\README-sl.txt" -Destination $out
 Copy-Item -LiteralPath "$PSScriptRoot\AdAway-NOTICE.txt" -Destination "$out\licenses"
 Copy-Item -LiteralPath "$build\webview2\LICENSE.txt" -Destination "$out\licenses\WebView2-LICENSE.txt"
 Copy-Item -LiteralPath "$build\webview2\NOTICE.txt" -Destination "$out\licenses\WebView2-NOTICE.txt"
-Copy-Item -LiteralPath "$build\blood\LICENSE" -Destination "$out\licenses\Blood-LICENSE.txt"
-Copy-Item -LiteralPath "$build\blood\THIRD-PARTY-NOTICES.md","$build\blood\UNICODE-LICENSE.txt" -Destination "$out\licenses"
+Copy-Item -LiteralPath "$bloodDir\LICENSE" -Destination "$out\licenses\Blood-LICENSE.txt"
+Copy-Item -LiteralPath "$bloodDir\THIRD-PARTY-NOTICES.md","$bloodDir\UNICODE-LICENSE.txt" -Destination "$out\licenses"
 Compress-Archive -LiteralPath "$out\Pulse.exe", "$out\README-sl.txt", "$out\licenses" -DestinationPath $archive -Force
 if ($Smoke) {
     $test = Join-Path $build 'unpacked'

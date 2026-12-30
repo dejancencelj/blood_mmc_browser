@@ -39,6 +39,24 @@ static void notice(GtkWindow *owner, const char *msg) {
 int pulse_private(void) { return private_mode; }
 int pulse_engine(void) { return prefs.engine; }
 
+int pulse_connection_failure(const GError *error) {
+    if (!error) return 0;
+    if (error->domain == G_RESOLVER_ERROR) return TRUE;
+    if (error->domain == WEBKIT_NETWORK_ERROR) return error->code == WEBKIT_NETWORK_ERROR_TRANSPORT;
+    if (error->domain != G_IO_ERROR) return FALSE;
+    switch (error->code) {
+    case G_IO_ERROR_HOST_NOT_FOUND:
+    case G_IO_ERROR_HOST_UNREACHABLE:
+    case G_IO_ERROR_NETWORK_UNREACHABLE:
+    case G_IO_ERROR_TIMED_OUT:
+    case G_IO_ERROR_CONNECTION_REFUSED:
+    case G_IO_ERROR_CONNECTION_CLOSED:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
 static WebKitWebContext *web_context(void) {
     if (!context) {
         context = private_mode ? webkit_web_context_new_ephemeral() : g_object_ref(webkit_web_context_get_default());
@@ -133,6 +151,12 @@ static void load_tab(GtkNotebook *notebook, GtkWidget *page, guint index, gpoint
     g_free(uri);
 }
 
+static void position_tabs(void) {
+    gtk_notebook_set_tab_pos(book, prefs.tabs_left ? GTK_POS_LEFT : GTK_POS_TOP);
+    GtkWidget *plus = gtk_notebook_get_action_widget(book, GTK_PACK_END);
+    gtk_button_set_label(GTK_BUTTON(plus), prefs.tabs_left ? "+  New tab" : "+");
+}
+
 void pulse_setup(GtkNotebook *notebook) {
     book = notebook;
     window = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(book)));
@@ -142,6 +166,7 @@ void pulse_setup(GtkNotebook *notebook) {
     if (!private_mode) g_mkdir_with_parents(dir, 0700);
     char *path = g_build_filename(dir, "Pulse-Browser.db", NULL);
     db = pulse_state_open(path, private_mode, &prefs);
+    position_tabs();
     g_free(path);
     g_free(dir);
     g_signal_connect(window, "delete-event", G_CALLBACK(save_session), NULL);
@@ -260,12 +285,15 @@ static void settings(void) {
     gtk_entry_set_text(folder, prefs.folder);
     GtkWidget *restore = pack(box, gtk_check_button_new_with_label("Restore open tabs at startup"), FALSE);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(restore), prefs.restore);
+    GtkWidget *left = pack(box, gtk_check_button_new_with_mnemonic("Show tabs in the _left sidebar"), FALSE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(left), prefs.tabs_left);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
     gtk_widget_show_all(dialog);
     while (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK) {
         PulsePrefs next = {0};
         next.engine = gtk_combo_box_get_active(GTK_COMBO_BOX(engine));
         next.restore = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(restore));
+        next.tabs_left = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(left));
         if (g_strlcpy(next.home, gtk_entry_get_text(homepage), sizeof(next.home)) >= sizeof(next.home) ||
                 (*next.home && !pulse_valid_url(next.home))) {
             notice(GTK_WINDOW(dialog), "Enter an HTTP or HTTPS address without credentials.");
@@ -281,6 +309,7 @@ static void settings(void) {
             continue;
         }
         prefs = next;
+        position_tabs();
         break;
     }
     gtk_widget_destroy(dialog);

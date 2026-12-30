@@ -14,7 +14,9 @@ Use an ordinary desktop account with a working graphical session, D-Bus and user
 
 ## Browse
 
-Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms go to Brave Search by default. Choose DuckDuckGo or Google in **··· → Settings**. Drag tabs to reorder them.
+Enter a URL or search and press Enter. Bare domains use HTTPS. Localhost and 127.0.0.1 default to HTTP. Search terms go to Brave Search by default. Choose DuckDuckGo or Google in **··· → Settings**. Click **+** in the tab strip or press **Ctrl+T** to open a tab. Drag tabs to reorder them.
+
+If a domain cannot be resolved or the connection fails, Pulse tries once more with `www.` added or removed. It keeps the scheme, port, path, query and fragment. HTTP responses such as 404 do not trigger a retry.
 
 Use the star to add or remove a bookmark. Click a saved page on the bookmarks bar, or choose **»** to see additional pages. Settings accepts a full HTTP(S) home page for new tabs and an existing absolute download folder. Leave either field blank to use the Pulse start screen or system download folder. The downloads window lists transfers for this session and lets you cancel or open them.
 
@@ -74,7 +76,7 @@ The test container blocked bubblewrap user mapping. Only local test pages were u
 
 ## Build and test
 
-Install [Blood v0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and put the compiler on PATH. The release was built with Clang 19 and LLD.
+The [package manifest](package.blood) pins [Blood v0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). Put the directory containing `blood` on `PATH` and check that `blood --version` reports `0.0.28`. The release was built with Clang 19 and LLD.
 
     sudo apt install clang lld binutils pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
     sh build.sh

@@ -36,13 +36,23 @@ PulseState *pulse_state_open(const char *path, int private_window, PulsePrefs *p
         "CREATE TABLE IF NOT EXISTS bookmarks(url TEXT PRIMARY KEY, title TEXT NOT NULL);"
         "CREATE TABLE IF NOT EXISTS tabs(url TEXT NOT NULL, selected INTEGER NOT NULL);"
         "CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY, engine INTEGER, "
-        "restore INTEGER, home TEXT, folder TEXT);")) goto fail;
-    sqlite3_stmt *s = prepare(db, "SELECT engine,restore,home,folder FROM prefs WHERE id=1");
+        "restore INTEGER, home TEXT, folder TEXT, tabs_left INTEGER NOT NULL DEFAULT 0);")) goto fail;
+    // Older profiles have five columns. Private windows may read but never migrate them.
+    int has_layout = sqlite3_table_column_metadata(db, NULL, "prefs", "tabs_left",
+                                                   NULL, NULL, NULL, NULL, NULL) == SQLITE_OK;
+    if (!has_layout && !private_window) {
+        if (!run(db, "ALTER TABLE prefs ADD COLUMN tabs_left INTEGER NOT NULL DEFAULT 0")) goto fail;
+        has_layout = 1;
+    }
+    sqlite3_stmt *s = prepare(db, has_layout ?
+        "SELECT engine,restore,home,folder,tabs_left FROM prefs WHERE id=1" :
+        "SELECT engine,restore,home,folder,0 FROM prefs WHERE id=1");
     if (!s) goto fail;
     if (sqlite3_step(s) == SQLITE_ROW) {
         int engine = sqlite3_column_int(s, 0);
         prefs->engine = engine >= 0 && engine <= 2 ? engine : 0;
         prefs->restore = sqlite3_column_int(s, 1) != 0;
+        prefs->tabs_left = sqlite3_column_int(s, 4) == 1;
         const char *home = field(s, 2, sizeof(prefs->home)-1);
         const char *folder = field(s, 3, sizeof(prefs->folder)-1);
         if (pulse_valid_url(home)) memcpy(prefs->home, home, strlen(home)+1);
@@ -70,10 +80,12 @@ static int finish(PulseState *db, int ok) {
 int pulse_set_prefs(PulseState *db, const PulsePrefs *p) {
     if (p->engine < 0 || p->engine > 2 || (*p->home && !pulse_valid_url(p->home))) return 0;
     if (!run(db, "BEGIN IMMEDIATE")) return 0;
-    sqlite3_stmt *s = prepare(db, "INSERT OR REPLACE INTO prefs VALUES(1,?,?,?,?)");
+    sqlite3_stmt *s = prepare(db, "INSERT OR REPLACE INTO prefs "
+        "(id,engine,restore,home,folder,tabs_left) VALUES(1,?,?,?,?,?)");
     int ok = s && sqlite3_bind_int(s, 1, p->engine) == SQLITE_OK &&
         sqlite3_bind_int(s, 2, p->restore) == SQLITE_OK && bind_text(s, 3, p->home) &&
-        bind_text(s, 4, p->folder) && sqlite3_step(s) == SQLITE_DONE;
+        bind_text(s, 4, p->folder) && sqlite3_bind_int(s, 5, p->tabs_left) == SQLITE_OK &&
+        sqlite3_step(s) == SQLITE_DONE;
     sqlite3_finalize(s);
     return finish(db, ok && (p->restore || run(db, "DELETE FROM tabs")));
 }

@@ -24,6 +24,28 @@ extern "C" void pulse_load(Browser* browser, const char* url) {
     if (!text.empty()) browser->navigate(text);
 }
 
+extern "C" int pulse_navigate_view(ICoreWebView2* view, const char* url) {
+    // Stay in the failing tab, even if the user has since selected another.
+    return SUCCEEDED(view->Navigate(wide(url).c_str()));
+}
+
+static bool connectionFailure(ICoreWebView2NavigationCompletedEventArgs* args) {
+    COREWEBVIEW2_WEB_ERROR_STATUS error{};
+    if (FAILED(args->get_WebErrorStatus(&error))) return false;
+    switch (error) {
+    // Some WebView2 builds report connection refused as UNKNOWN with no HTTP status.
+    case COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void timing(const char* label, Clock::time_point start) {
     if (!GetEnvironmentVariableW(L"PULSE_TIMINGS", nullptr, 0)) return;
     auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
@@ -80,7 +102,11 @@ void Browser::loadPending(Page tab) {
     tab->pending.clear();
     tab->home = false;
     tab->controller->put_IsVisible(active == tab);
+    // Arm only Pulse's own GET. A redirect, form submission or retry cannot arm it.
+    tab->wwwSource.clear();
+    tab->wwwPending = true;
     if (FAILED(tab->view->Navigate(url.c_str()))) {
+        tab->wwwPending = false;
         fail(tab, L"Cannot open this address.");
         return;
     }
@@ -175,6 +201,8 @@ void Browser::events(Page page) {
                 return S_OK;
             }
             args->get_NavigationId(&tab->navigationId);
+            tab->wwwSource = tab->wwwPending ? url : L"";
+            tab->wwwPending = false;
             setAdSite(tab, url);
             tab->blocked = 0;
             if (!tab->draft) tab->address = url;
@@ -232,6 +260,10 @@ void Browser::events(Page page) {
                 int status = 0;
                 ComPtr<ICoreWebView2NavigationCompletedEventArgs2> details;
                 if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&details)))) details->get_HttpStatusCode(&status);
+                wstring original;
+                original.swap(tab->wwwSource);
+                if (!success && !status && !original.empty() && connectionFailure(args) &&
+                    pulse_retry_www(v, utf8(original).c_str())) return S_OK;
                 if (!privateMode && success && (!status || (status >= 200 && status < 400))) {
                     auto title = readString([&](LPWSTR* s) { return v->get_DocumentTitle(s); });
                     historyWriteFailed = !pulse_record(historyPath.c_str(), utf8(url).c_str(), utf8(title).c_str());
@@ -317,6 +349,8 @@ void Browser::action(Action op) {
     }
     auto view = active->view.Get();
     if (op == Stop) {
+        active->wwwPending = false;
+        active->wwwSource.clear();
         active->pending.clear();
         active->loading = false;
         active->error.clear();

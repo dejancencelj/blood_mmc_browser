@@ -24,6 +24,7 @@ using std::wstring;
 extern "C" int pulse_cycle(int index, int count, int step);
 extern "C" int pulse_zoom(int level, int delta);
 extern "C" int pulse_submit(void* window, const char* text, int engine);
+extern "C" int pulse_retry_www(ICoreWebView2* view, const char* url);
 extern "C" int pulse_allowed(const char* url);
 extern "C" int pulse_record(const char* path, const char* url, const char* title);
 extern "C" int pulse_history(void* list, const char* path);
@@ -50,6 +51,8 @@ struct Tab {
     Action afterPrepare = None;
     wstring site;
     UINT64 navigationId = 0;
+    bool wwwPending = false;
+    wstring wwwSource;
     unsigned blocked = 0;
     bool filterReady = false, blockAds = true;
     bool draft = false, preparing = false, home = true, loading = false;

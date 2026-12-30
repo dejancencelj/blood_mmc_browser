@@ -7,7 +7,7 @@ extern "C" {
 typedef struct sqlite3 PulseState;
 typedef void (*PulseRow)(void *target, const char *url, const char *title, int active);
 typedef struct {
-    int engine, restore;
+    int engine, restore, tabs_left;
     char home[8193], folder[32768];
 } PulsePrefs;
 

@@ -30,9 +30,10 @@ requests = []
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         requests.append(self.path)
-        if self.path == "/redirect":
+        if self.path in ("/redirect", "/www-loop"):
             self.send_response(302)
-            self.send_header("Location", "/three")
+            self.send_header("Location", "/three" if self.path == "/redirect" else
+                             f"http://add-www.test:{self.server.server_port}/www-loop")
             self.end_headers()
             return
         mime = "text/html"
@@ -84,6 +85,11 @@ def smoke(exe, base, profile, restart=False, private=False):
     startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=profile, PULSE_TIMINGS="1")
+    # Keep DNS failures and refused connections local to this WebView2 profile.
+    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        '--no-proxy-server --host-resolver-rules="MAP add-www.test ~NOTFOUND,'
+        'MAP www.add-www.test 127.0.0.1,MAP www.strip-www.test 127.0.0.2,'
+        'MAP strip-www.test 127.0.0.1,MAP keep-www.test 127.0.0.1,MAP www.keep-www.test 127.0.0.1"')
     proc = subprocess.Popen([exe] + (["--private"] if private else []), startupinfo=startup, env=env)
     hwnd = None
 
@@ -295,13 +301,17 @@ def smoke(exe, base, profile, restart=False, private=False):
         visits = requests.count("/two")
         key(0x74)
         wait("F5 reload", lambda: requests.count("/two") > visits)
-        click(width-26, 64)
-        wait("second tab", lambda: title().startswith("New tab"))
+        click(246, 22)
+        wait("tab strip plus opens second tab", lambda: title().startswith("New tab"))
         type_address(base + "/missing")
         key(13)
         page("/missing")
         type_address(base + "/redirect")
         key(13)
+        page("/three")
+        click(min(466, width-26), 22)
+        wait("plus follows the last tab", lambda: title().startswith("New tab"))
+        action(2)  # Close the new blank tab.
         page("/three")
         click(50, 23)
         page("/two")
@@ -343,7 +353,7 @@ def smoke(exe, base, profile, restart=False, private=False):
         type_address(profile, user.GetDlgItem(settings, 303))
         user.PostMessageW(settings, 0x111, 1, 0)
         wait("saved settings", lambda: rows("prefs") and rows("prefs")[0][1] == 1)
-        click(width-26, 64)
+        click(246, 22)
         page("/home")
         load("/closed")
         page("/closed")
@@ -351,7 +361,10 @@ def smoke(exe, base, profile, restart=False, private=False):
         page("/one")
         action(18)
         page("/closed")
-        load("/download")
+        # A download can end the document navigation with CONNECTION_ABORTED.
+        port = base.split(":")[1]
+        type_address(f"http://keep-www.test:{port}/download")
+        key(13)
         download = Path(profile) / "pulse-test.txt"
         wait("download in configured folder", lambda: download.exists() and download.read_bytes() == b"Pulse test file")
         click(265, 23, 0x207)
@@ -362,6 +375,32 @@ def smoke(exe, base, profile, restart=False, private=False):
             key(13)
             wait("AdBlock " + status + " on " + host,
                  lambda: title().startswith(status + " " + host))
+
+        assert requests.count("/download") == 1
+        for original, alternate in [("add-www.test", "www.add-www.test"),
+                                    ("www.strip-www.test", "strip-www.test")]:
+            suffix = f":{port}/retry/{original}?q=a%2Fb#section"
+            type_address("http://" + original + suffix)
+            key(13)
+            wait("www retry to " + alternate,
+                 lambda: history()[0][0] == "http://" + alternate + suffix)
+            assert requests.count("/retry/" + original + "?q=a%2Fb") == 1
+            assert all(row[0] != "http://" + original + suffix for row in history())
+        missing = requests.count("/missing")
+        type_address(f"http://keep-www.test:{port}/missing")
+        key(13)
+        page("/missing")
+        time.sleep(.25)
+        assert requests.count("/missing") == missing + 1
+        print("PASS HTTP 404 keeps original host")
+        # The alternate redirects back to the original, unresolvable name.
+        type_address(f"http://add-www.test:{port}/www-loop")
+        key(13)
+        wait("www alternate reached", lambda: "/www-loop" in requests)
+        wait("redirect back to failing name", lambda: title().startswith("add-www.test"))
+        time.sleep(.5)
+        assert requests.count("/www-loop") == 1
+        print("PASS no www redirect loop")
 
         banner = "/ads/banner.js?v=1"
         filter_page("127.0.0.1", "blocked")

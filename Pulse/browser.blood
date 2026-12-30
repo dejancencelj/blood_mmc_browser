@@ -168,6 +168,9 @@ fn navigate(page: u64, input: str) needs { Ui, std.mem.Arena } fails { std.Malfo
     }
     Ui.set_text(entry, target.as_ptr())
     Ui.focus(v)
+    // Only the first load initiated by Pulse may try another hostname.
+    Ui.put(v, c"try-www", 0)
+    Ui.put(v, c"www-pending", 1)
     Ui.load(v, target)
 }
 
@@ -179,6 +182,11 @@ pub fn open_page(book: u64, target: u64, url: std.ffi.CStr) needs { Ui } {
         try { navigate(page, url.to_str()?)? }
         catch { std.Malformed { .. } => address(page) }
     }
+}
+
+@c_fn("pulse_new_tab")
+pub fn open_new_tab(_button: u64, book: u64) needs { Ui } {
+    Ui.open_home(new_tab(book))
 }
 
 fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
@@ -198,7 +206,7 @@ fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
         return
     }
     if op == NEW {
-        Ui.open_home(new_tab(book))
+        open_new_tab(0, book)
         return
     }
     if op == CLOSE {
@@ -229,6 +237,8 @@ fn perform(page: u64, op: u64) needs { Ui, std.sys.Fs } {
     if op == FORWARD { Ui.forward(v) }
     if op == RELOAD { Ui.reload(v) }
     if op == STOP {
+        Ui.put(v, c"www-pending", 0)
+        Ui.put(v, c"try-www", 0)
         Ui.stop(v)
         if Ui.uri(v) is .Some(uri) { Ui.set_text(Ui.get(page, c"entry"), uri.as_ptr()) }
     }
@@ -289,9 +299,16 @@ fn theme() needs { Ui, std.mem.Arena } fails { std.Malformed } {
     notebook > header { background:#101117; border:0; padding:5px 8px 0; }
     notebook > header tab { padding:4px 8px 4px 14px; color:#9da6ba; border-radius:9px 9px 0 0; }
     notebook > header tab:checked { color:#fff; background:#242730; box-shadow:inset 0 2px #ff536a; }
+    notebook > header.left { padding:8px; }
+    notebook > header.left tab { padding:5px 6px 5px 12px; margin:0 0 3px; border-radius:8px; }
+    notebook > header.left tab:hover { background:#1d1f28; }
+    notebook > header.left tab:checked { background:#242730; box-shadow:inset 3px 0 #ff536a; }
+    notebook > header.left #tab-plus { margin:6px 0 0; background:#242730; font-size:14px; padding:7px; }
+    notebook > header.left #tab-plus:hover { background:#424754; }
     #bar { background:#242730; padding:9px 12px; }
-    #bar button, #close { border:0; box-shadow:none; text-shadow:none; background:none; color:#f6f7fa; font-size:19px; padding:2px 6px; border-radius:8px; }
-    #bar button:hover, #close:hover { background:#424754; }
+    #bar button, #close, #tab-plus { border:0; box-shadow:none; text-shadow:none; background:none; color:#f6f7fa; font-size:19px; padding:2px 6px; border-radius:8px; }
+    #bar button:hover, #close:hover, #tab-plus:hover { background:#424754; }
+    #tab-plus { min-width:24px; margin-bottom:4px; }
     #bar button:disabled { color:#737a8b; }
     #bar #new { color:#ff7587; font-weight:bold; }
     #close { font-size:16px; }
@@ -323,6 +340,12 @@ pub fn main() {
         Ui.caption(window, c"Pulse")
         let book = Ui.notebook()
         Ui.scrollable(book, 1)
+        let plus = Ui.button(c"+")
+        Ui.name(plus, c"tab-plus")
+        Ui.tip(plus, c"New tab (Ctrl+T)")
+        Ui.tab_action(book, plus, 1) // GTK_PACK_END stays visible when the tabs scroll.
+        listen(plus, c"clicked", Ui.new_tab_cb().raw(), book)
+        Ui.show(plus)
         Ui.add(window, book)
         Ui.setup(book)
         if Ui.environment(c"PULSE_TIMINGS") != 0 {
@@ -381,9 +404,19 @@ pub fn first_draw(window: u64, _context: u64, start: u64) -> i32 needs { Ui } {
 }
 
 @c_fn("pulse_load_failed")
-pub fn load_failed(v: u64, _event: i32, _uri: u64, _error: u64, _data: u64) -> i32 needs { Ui } {
+pub fn load_failed(v: u64, event: i32, uri: std.ffi.CStr, error: u64, _data: u64) -> i32 needs { Ui } {
     Ui.put(v, c"committed", 0)
-    0
+    let retry = Ui.get(v, c"try-www")
+    Ui.put(v, c"try-www", 0)
+    if retry == 0 || event != 0 || Ui.connection_failure(error) == 0 { return 0 }
+    provide { std.mem.Arena } {
+        try {
+            let url = www_alternative(uri.to_str()?)
+            if url.is_empty() { return 0 }
+            Ui.load(v, std.ffi.CStr.from_str(url)?)
+            return 1
+        } catch { std.Malformed { .. } => { return 0 } }
+    }
 }
 
 @c_fn("pulse_load")
@@ -396,9 +429,13 @@ fn on_load(v: u64, event: i32) needs { Ui, std.sys.Fs, std.sys.Clock, std.mem.Ar
     if page == 0 || Ui.get(page, c"home") != 0 { return }
     // WebKit emits FINISHED after a failure too. Only record committed loads.
     if event == 0 {
+        Ui.put(v, c"try-www", Ui.get(v, c"www-pending"))
+        Ui.put(v, c"www-pending", 0)
         Ui.put(v, c"committed", 0)
         Ui.put(v, c"await-title", 0)
     }
+    // A redirect, commit or finish consumes eligibility for this navigation.
+    if event != 0 { Ui.put(v, c"try-www", 0) }
     if event == 2 { Ui.put(v, c"committed", 1) }
     if event == 3 && Ui.get(v, c"committed") != 0 && Ui.private_window() == 0 {
         Ui.put(v, c"committed", 0)
