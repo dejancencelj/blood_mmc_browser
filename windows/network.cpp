@@ -1,6 +1,41 @@
 #include "pulse.h"
 #include "network.h"
 #include <sstream>
+#include <string_view>
+
+// Resource Timing can omit the HTTP status for a different origin. Keep a
+// bounded fallback for this document, without query strings or credentials.
+void Browser::watchNetwork(Page page) {
+    ComPtr<ICoreWebView2_2> view;
+    if (FAILED(page->view.As(&view))) return;
+    EventRegistrationToken token{};
+    auto received = [weak = std::weak_ptr<Tab>(page)](ICoreWebView2*,
+            ICoreWebView2WebResourceResponseReceivedEventArgs* args) -> HRESULT {
+        auto tab = weak.lock();
+        if (!tab || tab->home || tab->networkStatus.size() >= 251) return S_OK;
+        ComPtr<ICoreWebView2WebResourceRequest> request;
+        ComPtr<ICoreWebView2WebResourceResponseView> response;
+        int code = 0;
+        LPWSTR uri = nullptr;
+        if (FAILED(args->get_Response(&response)) || !response || FAILED(response->get_StatusCode(&code)) ||
+            code < 100 || code > 599 || FAILED(args->get_Request(&request)) || !request ||
+            FAILED(request->get_Uri(&uri)) || !uri) return S_OK;
+        std::wstring_view url(uri);
+        if (url.substr(0, 8) == L"https://" || url.substr(0, 7) == L"http://") {
+            url.remove_prefix(url.find(L"://") + 3);
+            url = url.substr(0, url.find_first_of(L"?#"));
+            auto at = url.substr(0, url.find(L'/')).rfind(L'@');
+            if (at != url.npos) url.remove_prefix(at + 1);
+            auto [entry, added] = tab->networkStatus.emplace(wstring(url.substr(0, 512)), code);
+            // Different requests can share a displayed path. Do not guess in that case.
+            if (!added && entry->second != code) entry->second = 0;
+        }
+        CoTaskMemFree(uri);
+        return S_OK;
+    };
+    view->add_WebResourceResponseReceived(
+        Callback<ICoreWebView2WebResourceResponseReceivedEventHandler>(received).Get(), &token);
+}
 
 namespace {
 enum { Summary = 401, Requests };
@@ -12,11 +47,15 @@ struct NetworkPanel : std::enable_shared_from_this<NetworkPanel> {
     UINT64 navigation = 0;
     bool busy = false;
     wstring previous;
+    size_t statusCount = 0;
 
     NetworkPanel(Browser& browser, HWND hwnd) : app(browser), dialog(hwnd) {}
 
     void display(const wstring& text) {
-        if (previous == text) return;
+        auto tab = source.lock();
+        size_t count = tab ? tab->networkStatus.size() : 0;
+        if (previous == text && statusCount == count) return;
+        statusCount = count;
         previous = text;
         std::wistringstream data(text);
         wstring line;
@@ -29,6 +68,10 @@ struct NetworkPanel : std::enable_shared_from_this<NetworkPanel> {
             wstring cells[4];
             if (!std::getline(fields, cells[0], L'\t') || !std::getline(fields, cells[1], L'\t') ||
                 !std::getline(fields, cells[2], L'\t') || !std::getline(fields, cells[3])) continue;
+            if (tab && cells[1] == L"—") {
+                auto it = tab->networkStatus.find(cells[0]);
+                if (it != tab->networkStatus.end() && it->second) cells[1] = std::to_wstring(it->second);
+            }
             if (row == ListView_GetItemCount(list)) {
                 LVITEMW item{};
                 item.mask = LVIF_TEXT;
@@ -139,6 +182,7 @@ struct NetworkPanel : std::enable_shared_from_this<NetworkPanel> {
             auto owner = new Owner(std::make_shared<NetworkPanel>(app, dialog));
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(owner));
             app.network = dialog;
+            app.redraw();
             (*owner)->init();
             return TRUE;
         }
@@ -160,6 +204,7 @@ struct NetworkPanel : std::enable_shared_from_this<NetworkPanel> {
         case WM_NCDESTROY:
             KillTimer(dialog, 1);
             panel->app.network = nullptr;
+            panel->app.redraw();
             SetWindowLongPtrW(dialog, DWLP_USER, 0);
             delete owner;
             break;

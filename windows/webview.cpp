@@ -214,6 +214,7 @@ void Browser::events(Page page) {
         passwordSettings->put_IsPasswordAutosaveEnabled(FALSE);
     EventRegistrationToken token{};
     installAdBlock(page);
+    watchNetwork(page);
     ComPtr<ICoreWebView2_15> icons;
     if (SUCCEEDED(page->view.As(&icons))) {
         icons->add_FaviconChanged(Callback<ICoreWebView2FaviconChangedEventHandler>(
@@ -243,6 +244,7 @@ void Browser::events(Page page) {
                 return S_OK;
             }
             args->get_NavigationId(&tab->navigationId);
+            tab->networkStatus.clear();
             tab->wwwSource = tab->wwwPending ? url : L"";
             tab->wwwPending = false;
             setAdSite(tab, url);

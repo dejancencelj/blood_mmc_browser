@@ -26,7 +26,9 @@ Closing the window saves open web addresses and the selected tab. On restart Pul
 
 Private windows use an ephemeral WebKit context with separate cookies. Pulse skips history and session writes, and bookmarks are read-only. Files you download remain on disk.
 
-Open **··· → Network** to inspect the active page. The list refreshes every second while open and shows the document plus up to 250 resources available in the page’s timing buffer. Size is the encoded response body size, excluding headers. A dash means the browser did not expose a measurement. Pulse omits query strings and fragments and does not save the list.
+Click the activity line next to the address bar for **Network** or the arrow pointing into a tray for **Downloads**. Hover over either icon to see its keyboard shortcut.
+
+The Network list refreshes every second while open and shows the document plus up to 250 resources available in the page’s timing buffer. Size is the encoded response body size, excluding headers. A dash means the browser did not expose a measurement. Pulse omits query strings and fragments and does not save the list.
 
 Press **Ctrl+H** or click the clock to see the last 250 distinct URLs across tabs, most recent first. Filter by title or address and double-click a result or choose **Open** to revisit it in the current tab.
 

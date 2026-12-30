@@ -411,6 +411,40 @@ static void menu_item(GtkWidget *menu, const char *label, GCallback cb) {
 static void downloads(void) { pulse_downloads(window); }
 static void network(void) { pulse_network(window, book); }
 
+static gboolean draw_tool_icon(GtkWidget *area, cairo_t *cr, gpointer download) {
+    GdkRGBA color;
+    GtkWidget *button = gtk_widget_get_parent(area);
+    gtk_style_context_get_color(gtk_widget_get_style_context(button), gtk_widget_get_state_flags(button), &color);
+    gdk_cairo_set_source_rgba(cr, &color);
+    cairo_translate(cr, gtk_widget_get_allocated_width(area) / 2, gtk_widget_get_allocated_height(area) / 2);
+    cairo_set_line_width(cr, 1.8);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    if (download) {
+        cairo_move_to(cr, 0, -9); cairo_line_to(cr, 0, 3);
+        cairo_move_to(cr, -5, -2); cairo_line_to(cr, 0, 3); cairo_line_to(cr, 5, -2);
+        cairo_move_to(cr, -9, 3); cairo_line_to(cr, -9, 8);
+        cairo_line_to(cr, 9, 8); cairo_line_to(cr, 9, 3);
+    } else {
+        cairo_move_to(cr, -10, 1); cairo_line_to(cr, -6, 1); cairo_line_to(cr, -3, -9);
+        cairo_line_to(cr, 2, 9); cairo_line_to(cr, 5, -1); cairo_line_to(cr, 10, -1);
+    }
+    cairo_stroke(cr);
+    return TRUE;
+}
+
+void pulse_toolbar_icons(GtkWidget *bar) {
+    for (int i = 0; i < 2; ++i) {
+        GtkWidget *tool = pack(bar, gtk_button_new(), FALSE);
+        GtkWidget *icon = gtk_drawing_area_new();
+        gtk_widget_set_size_request(icon, 22, 22);
+        gtk_container_add(GTK_CONTAINER(tool), icon);
+        gtk_widget_set_tooltip_text(tool, i ? "Downloads (Ctrl+J)" : "Network (Ctrl+Shift+E)");
+        atk_object_set_name(gtk_widget_get_accessible(tool), i ? "Downloads" : "Network");
+        g_signal_connect(icon, "draw", G_CALLBACK(draw_tool_icon), GINT_TO_POINTER(i));
+        g_signal_connect(tool, "clicked", i ? G_CALLBACK(downloads) : G_CALLBACK(network), NULL);
+    }
+}
+
 void pulse_toolbar(GtkWidget *page, GtkWidget *bar) {
     GtkWidget *tools = pack(bar, gtk_menu_button_new(), FALSE);
     gtk_button_set_label(GTK_BUTTON(tools), "···");
@@ -443,7 +477,6 @@ void pulse_toolbar(GtkWidget *page, GtkWidget *bar) {
                              g_free, NULL), (GDestroyNotify)g_hash_table_unref);
     refresh_links(page);
     pack(row, gtk_label_new(private_mode ? "Private" : ""), TRUE);
-    button(row, "Downloads", "Downloads (Ctrl+J)", G_CALLBACK(downloads));
 
     GtkWidget *find = pack(page, gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5), FALSE);
     gtk_widget_set_name(find, "find");

@@ -11,7 +11,14 @@ using std::max;
 
 namespace {
 constexpr int barHeight = Browser::tabsHeight + Browser::toolbarHeight, linkWidth = 136;
-int linkSlots(int width) { return std::max(0, (width - 249) / linkWidth); }
+int linkSlots(int width) { return std::max(0, (width - 169) / linkWidth); }
+struct Toolbar {
+    bool compact;
+    int adLeft, history, passwords, downloads, network, addressRight;
+    explicit Toolbar(int width) : compact(width < 640), adLeft(width - (compact ? 84 : 156)),
+        history(adLeft - 24), passwords(history - 38), downloads(passwords - 38),
+        network(downloads - 38), addressRight(network - 24) {}
+};
 struct Strip {
     static constexpr int plusWidth = 36, rowHeight = 40;
     int width, height, side, slots, size, visible;
@@ -117,8 +124,33 @@ void Browser::layout() {
     width = rc.right;
     height = rc.bottom;
     const Strip strip(*this);
+    const Toolbar bar(strip.width);
     int top = px(contentTop());
-    MoveWindow(edit, px(143), px(53 - strip.lift()), max(1, width - px(400)), px(22), TRUE);
+    MoveWindow(edit, px(143), px(53 - strip.lift()), max(1, px(bar.addressRight - 158)), px(22), TRUE);
+    const bool createTips = !toolbarTips;
+    if (createTips) {
+        INITCOMMONCONTROLSEX init{sizeof(init), ICC_WIN95_CLASSES};
+        InitCommonControlsEx(&init);
+        toolbarTips = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+            CW_USEDEFAULT, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    }
+    auto tip = [&](Action id, int x, const wchar_t* label, int radius = 17) {
+        TOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = window;
+        info.uId = id;
+        info.rect = {px(x - radius), px(47 - strip.lift()), px(x + radius), px(81 - strip.lift())};
+        info.lpszText = const_cast<LPWSTR>(label);
+        SendMessageW(toolbarTips, createTips ? TTM_ADDTOOLW : TTM_NEWTOOLRECTW, 0, (LPARAM)&info);
+    };
+    tip(Network, bar.network, L"Network (Ctrl+Shift+E)");
+    tip(Downloads, bar.downloads, L"Downloads (Ctrl+J)");
+    tip(Passwords, bar.passwords, L"Passwords (Ctrl+Shift+P)");
+    tip(History, bar.history, L"History (Ctrl+H)");
+    tip(ToggleAds, (bar.adLeft + strip.width - 50) / 2, L"AdBlock (Ctrl+Shift+A)", bar.compact ? 17 : 53);
+    tip(NewTab, strip.width - 26, L"New tab (Ctrl+T)");
     RECT bounds{px(strip.side), top, width, max(top, height)};
     for (auto& page : tabs)
         if (page->controller) page->controller->put_Bounds(bounds);
@@ -227,6 +259,7 @@ void Browser::paint(HDC dest) {
         float scale = dpi / 96.f;
         g.ScaleTransform(scale, scale);
         const int W = strip.width;
+        const Toolbar tools(W);
         const Color ink(245,246,250), muted(172,181,201), dim(107,114,133);
         const Color accent(255,96,120), bar(36,39,48);
         auto fill = [&](Color color, int x, int y, int w, int hh, int radius = 0) {
@@ -313,10 +346,9 @@ void Browser::paint(HDC dest) {
         for (int i = 0; i < shown; ++i)
             item(bookmarks[i].title, 98+i*linkWidth, linkWidth, ink);
         if (shown < (int)bookmarks.size()) item(L"»", 98+shown*linkWidth, 32, muted, 18);
-        if (privateMode) text(L"Private", accent, W-186, 90, 66, 28, 13, true, true);
-        item(L"Downloads", W-119, 80, muted);
+        if (privateMode) text(L"Private", accent, W-106, 90, 66, 28, 13, true, true);
         item(L"···", W-39, 36, ink, 21);
-        for (int x : {26, 64, 102, W-218, W-180, W-26})
+        for (int x : {26, 64, 102, tools.network, tools.downloads, tools.passwords, tools.history, W-26})
             if (abs(mx-x) <= 17 && my >= 47 && my <= 81)
                 fill(Color(66,71,84), x-17, 47, 34, 34, 8);
         auto arrow = [&](int x, int direction, bool enabled) {
@@ -339,26 +371,39 @@ void Browser::paint(HDC dest) {
         Pen plus(accent, 2.f);
         g.DrawLine(&plus, W-34,64,W-18,64);
         g.DrawLine(&plus, W-26,56,W-26,72);
+        Pen activity(network ? accent : ink, 1.8f);
+        activity.SetLineJoin(LineJoinRound);
+        const int nx = tools.network, dx = tools.downloads;
+        Point wave[] = {{nx-10,65},{nx-6,65},{nx-3,55},{nx+2,73},{nx+5,63},{nx+10,63}};
+        g.DrawLines(&activity, wave, 6);
+        Pen download(ink, 1.8f);
+        download.SetLineJoin(LineJoinRound);
+        Point head[] = {{dx-5,62},{dx,67},{dx+5,62}};
+        Point tray[] = {{dx-9,67},{dx-9,72},{dx+9,72},{dx+9,67}};
+        g.DrawLine(&download, dx, 55, dx, 67);
+        g.DrawLines(&download, head, 3);
+        g.DrawLines(&download, tray, 4);
+        const int hx = tools.history, kx = tools.passwords;
         Pen clockPen(ink, 1.7f);
-        g.DrawEllipse(&clockPen, W-189, 55, 18, 18);
-        g.DrawLine(&clockPen, W-180, 58, W-180, 64);
-        g.DrawLine(&clockPen, W-180, 64, W-175, 67);
+        g.DrawEllipse(&clockPen, hx-9, 55, 18, 18);
+        g.DrawLine(&clockPen, hx, 58, hx, 64);
+        g.DrawLine(&clockPen, hx, 64, hx+5, 67);
         Pen keyPen(vaultState ? accent : ink, 1.8f);
-        g.DrawEllipse(&keyPen, W-228, 59, 10, 10);
-        g.DrawLine(&keyPen, W-218, 64, W-208, 64);
-        g.DrawLine(&keyPen, W-209, 64, W-209, 69);
-        g.DrawLine(&keyPen, W-213, 64, W-213, 67);
-        if (vaultState) text(L"!", accent, W-214, 45, 12, 16, 13, true, true);
+        g.DrawEllipse(&keyPen, kx-10, 59, 10, 10);
+        g.DrawLine(&keyPen, kx, 64, kx+10, 64);
+        g.DrawLine(&keyPen, kx+9, 64, kx+9, 69);
+        g.DrawLine(&keyPen, kx+5, 64, kx+5, 67);
+        if (vaultState) text(L"!", accent, kx+4, 45, 12, 16, 13, true, true);
         fill(GetFocus() == edit || !active->error.empty() ? accent : Color(57,62,75),
-             126, 46, W-368, 36, 18);
-        fill(Color(20,22,28), 127, 47, W-370, 34, 17);
-        if (active->loading) fill(accent, 143, 80, (W-402)/3, 2, 1);
-        const int ax = W-156;
+             126, 46, tools.addressRight-126, 36, 18);
+        fill(Color(20,22,28), 127, 47, tools.addressRight-128, 34, 17);
+        if (active->loading) fill(accent, 143, 80, (tools.addressRight-160)/3, 2, 1);
+        const int ax = tools.adLeft;
         const bool available = !active->home && active->filterReady && !active->site.empty();
         const bool enabled = available && active->blockAds;
         const bool hover = available && mx >= ax && mx < W-50 && my >= 46 && my <= 82;
         fill(hover ? Color(67,71,84) : enabled ? Color(65,40,52) : Color(29,31,40),
-             ax, 47, 106, 34, 10);
+             ax, 47, W-50-ax, 34, 10);
         const Color state = enabled ? Color(255,131,150) : available ? muted : dim;
         Pen shield(state, 1.65f);
         shield.SetLineJoin(LineJoinRound);
@@ -372,7 +417,7 @@ void Browser::paint(HDC dest) {
         wstring label = L"AdBlock";
         if (available) label += enabled ? (active->blocked > 999 ? L" 999+" : L" " + std::to_wstring(active->blocked)) : L" off";
         else if (!active->home && !active->filterReady) label = L"Unavailable";
-        text(label, state, ax+28, 47, 77, 34, 12, false, true);
+        if (!tools.compact) text(label, state, ax+28, 47, 77, 34, 12, false, true);
         if (active->home && h > px(contentTop()) && bufferWidth > px(strip.side)) {
             int y = (strip.height + strip.lift() + barHeight) / 2 - 20;
             int x = (W + strip.side)/2 - 98;
@@ -511,20 +556,22 @@ LRESULT Browser::message(UINT msg, WPARAM w, LPARAM l) {
         if (msg == WM_LBUTTONDOWN && y >= 88 && y < barHeight) {
             int shown = min(linkSlots(strip.width - (privateMode ? 68 : 0)), (int)bookmarks.size());
             if (x >= strip.width-39) action(Menu);
-            else if (x >= strip.width-119) action(Downloads);
             else if (x < 62) action(Home);
             else if (x < 98) action(Bookmark);
             else if (x < 98+shown*linkWidth) navigate(bookmarks[(x-98)/linkWidth].url);
             else if (x < 130+shown*linkWidth && shown < (int)bookmarks.size()) toolsMenu(true);
         } else if (msg == WM_LBUTTONDOWN && y >= 46 && y <= 82) {
+            const Toolbar tools(strip.width);
             if (abs(x-26) <= 17) action(Back);
             else if (abs(x-64) <= 17) action(Forward);
             else if (abs(x-102) <= 17) action(active->loading ? Stop : Reload);
             else if (abs(x-(strip.width-26)) <= 17) action(NewTab);
-            else if (x >= strip.width-156 && x < strip.width-50) action(ToggleAds);
-            else if (abs(x-(strip.width-180)) <= 17) action(History);
-            else if (abs(x-(strip.width-218)) <= 17) action(Passwords);
-            else if (x >= 126 && x <= strip.width-242) selectAddress();
+            else if (x >= tools.adLeft && x < strip.width-50) action(ToggleAds);
+            else if (abs(x-tools.history) <= 17) action(History);
+            else if (abs(x-tools.passwords) <= 17) action(Passwords);
+            else if (abs(x-tools.downloads) <= 17) action(Downloads);
+            else if (abs(x-tools.network) <= 17) action(Network);
+            else if (x >= 126 && x <= tools.addressRight) selectAddress();
         }
         return 0;
     }

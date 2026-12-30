@@ -13,6 +13,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "state.h"
 
@@ -53,6 +54,7 @@ struct Tab {
     Action afterPrepare = None;
     wstring site;
     UINT64 navigationId = 0;
+    std::unordered_map<wstring, int> networkStatus;
     UINT64 faviconRequest = 0;
     HICON favicon = nullptr;
     void setFavicon(IStream* png);
@@ -73,7 +75,7 @@ using Page = std::shared_ptr<Tab>;
 struct Link { wstring url, title; };
 
 struct Browser {
-    HWND window = nullptr, edit = nullptr;
+    HWND window = nullptr, edit = nullptr, toolbarTips = nullptr;
     HWND network = nullptr;
     HFONT font = nullptr;
     HBRUSH field = CreateSolidBrush(RGB(20,22,28));
@@ -142,6 +144,7 @@ struct Browser {
     void toggleAds();
     void showHistory();
     void showNetwork();
+    void watchNetwork(Page page);
     void showPasswords();
     void checkPasswords();
     void styleAds(Page page);

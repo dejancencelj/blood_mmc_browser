@@ -15,6 +15,8 @@ in predpomnilnik se shranjujejo v %LOCALAPPDATA%\Pulse\WebView2.
 Zaznamki, zavihki in nastavitve
 
 Nov zavihek odpreš s klikom na + za zadnjim zavihkom ali s Ctrl+T.
+Desno od naslova je ikona s črto aktivnosti za Network. Puščica navzdol
+v pladenj odpre prenose (Ctrl+J). Ime in bližnjico vidiš ob prehodu z miško.
 Za navpične zavihke v Settings (Ctrl+,) označi Show tabs in the left sidebar
 in klikni Save. Položaj se ohrani tudi po ponovnem zagonu. Za vrnitev na vrh
 odstrani kljukico in shrani. Vrstni red zavihkov spremeniš z vlečenjem.

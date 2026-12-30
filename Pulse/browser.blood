@@ -59,6 +59,7 @@ fn new_tab(book: u64) -> u64 needs { Ui } {
     Ui.pack(bar, entry, 1, 1, 6)
     listen(entry, c"activate", Ui.action_cb().raw(), GO)
     listen(entry, c"changed", Ui.action_cb().raw(), PREPARE)
+    Ui.toolbar_icons(bar)
     let keys = control(page, bar, c"Keys", c"Passwords (Ctrl+Shift+P)", PASSWORDS)
     Ui.put(page, c"keys", keys)
     if Ui.get(book, c"warning") != 0 { Ui.button_label(keys, c"Keys !") }

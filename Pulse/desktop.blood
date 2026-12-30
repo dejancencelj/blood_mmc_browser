@@ -114,6 +114,7 @@ extern service Ui {
     fn userinfo(uri: u64) -> u64 = "g_uri_get_userinfo"
     fn release(uri: u64) = "g_uri_unref"
     fn setup(book: u64) = "pulse_setup"
+    fn toolbar_icons(bar: u64) = "pulse_toolbar_icons"
     fn toolbar(page: u64, bar: u64) = "pulse_toolbar"
     fn tool_key(key: u32, mods: u32) -> i32 = "pulse_tool_key"
     fn startup() = "pulse_startup"

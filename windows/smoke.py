@@ -465,7 +465,7 @@ def smoke(exe, base, profile, restart=False, private=False):
         assert requests.count("/cache-test") == 2
         load("/cache-warm")
         wait("Ctrl+F5 evicts other cached resources", lambda: requests.count("/probe.js") == 2)
-        action(27)  # Network
+        click(width-294, 64)  # Network in the top toolbar
         network = wait("Network window", lambda: find("#32770", "Network – Pulse"))
         listing = wait("Network list", lambda: user.GetDlgItem(network, 402))
         def network_ready():
@@ -491,6 +491,10 @@ def smoke(exe, base, profile, restart=False, private=False):
         visits = requests.count("/restored")
         place_tabs(True, cancel=True)
         place_tabs(True)
+        click(width-294, 25)
+        network = wait("Network icon with sidebar tabs", lambda: find("#32770", "Network – Pulse"))
+        user.PostMessageW(network, 0x111, 2, 0)
+        wait("Network closed with sidebar tabs", lambda: not find("#32770", "Network – Pulse"))
         click(50, 187)  # Sidebar plus below two tabs.
         page("/home")
         click(min(232, max(152, width // 5))-25, 188)  # Third tab's close button.

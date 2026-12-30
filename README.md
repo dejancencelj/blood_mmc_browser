@@ -4,6 +4,18 @@ Naš cilj je, da Pulse postane **najhitrejši brskalnik za vsakdanjo rabo**. Zat
 
 Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
 
+## Namestitev in posodobitev v Windows
+
+V Windows 10 ali 11 (x64) odpri PowerShell in zaženi en ukaz. Za posodobitev zapri Pulse in ponovi isti ukaz.
+
+```powershell
+irm https://raw.githubusercontent.com/dejancencelj/blood_mmc_browser/main/install.ps1 | iex
+```
+
+V meniju **Start** poišči **Pulse Browser**. Skrbniških pravic ne potrebuješ. Ukaz prenese in zažene [namestitveno skripto](install.ps1), ki preveri SHA-256 paketa in namesti najnovejšo izdajo v `%LOCALAPPDATA%\Programs\Pulse`. Posodobitev ohrani profil, zaznamke in gesla.
+
+Za ročno namestitev prenesi [Pulse-windows-x64.zip](https://github.com/dejancencelj/blood_mmc_browser/releases/latest/download/Pulse-windows-x64.zip), ga razširi in odpri `Pulse.exe`. Če se strani ne naložijo zaradi manjkajočega WebView2, namesti [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
 ## Osnovne funkcije
 
 | Bližnjica | Dejanje |
@@ -21,7 +33,9 @@ Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter im
 | Ctrl+, | Nastavi položaj zavihkov, iskalnik, domačo stran, mapo za prenose in obnovitev seje. |
 | Alt+Home | Odpri domačo stran. |
 
-Okno **··· → Network** sledi aktivnemu zavihku in se osveži vsako sekundo. Prikaže dokument in do 250 virov, za katere stran hrani meritve. Velikost zajema telo odgovora brez glav, pri stisnjeni vsebini pa velikost pred razširitvijo. Pomišljaj pomeni, da podatek ni na voljo. Parametri za `?` in del za `#` so skriti. Pulse seznama ne shranjuje.
+V zgornji orodni vrstici klikni črto aktivnosti za **Network** ali puščico v pladenj za **Downloads**. Ob prehodu z miško se prikažeta ime in bližnjica.
+
+Okno **Network** sledi aktivnemu zavihku in se osveži vsako sekundo. Prikaže dokument in do 250 virov, za katere stran hrani meritve. Velikost zajema telo odgovora brez glav, pri stisnjeni vsebini pa velikost pred razširitvijo. Pomišljaj pomeni, da podatek ni na voljo. Parametri za `?` in del za `#` so skriti. Pulse seznama ne shranjuje.
 
 Za **zavihke na levi** odpri **··· → Settings**, označi **Show tabs in the left sidebar** in klikni **Save**. Položaj se spremeni takoj in ostane izbran tudi po ponovnem zagonu. Če želiš zavihke spet zgoraj, odstrani kljukico in shrani.
 
