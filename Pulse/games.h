@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include "game-covers.h"
+#include "pulse-version.h"
 
 /* Each JPEG in games/ is embedded at build time as cover_<filename>. */
 typedef struct {
@@ -15,4 +16,4 @@ static const PulseGame pulse_games[] = {
 };
 #undef GAME
 enum { pulse_game_count = sizeof(pulse_games) / sizeof(pulse_games[0]) };
-#define PULSE_VERSION "Blood 0.0.28"
+#define PULSE_VERSION_LABEL PULSE_VERSION "  ·  Blood " PULSE_BLOOD_VERSION

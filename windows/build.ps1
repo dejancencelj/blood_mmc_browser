@@ -1,6 +1,6 @@
 #requires -Version 7.0
 # Run with pwsh -File windows/build.ps1 [-Smoke]. No system-wide installation.
-# Requires Visual Studio C++ Build Tools, a Windows SDK and 7-Zip (for LLVM).
+# Requires Visual Studio C++ Build Tools, a Windows SDK, Python 3 and 7-Zip (for LLVM).
 param([switch]$Smoke)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -82,6 +82,13 @@ $domains | ForEach-Object { 'L"' + $_ + '",' } | Set-Content -Encoding ascii "$p
 
 Push-Location $project
 try {
+    $version = python "$root\Pulse\build_version.py" pulse-version.h
+    if ($LASTEXITCODE) { throw 'Pulse build numbering failed' }
+    Write-Host "Building Pulse $version (Blood $bloodVersion)"
+    rc.exe /nologo /I "$project" /fo version.res "$PSScriptRoot\version.rc"
+    if ($LASTEXITCODE) { throw 'Version resource compilation failed' }
+    cl.exe /nologo /MT /O2 /W4 "$PSScriptRoot\stamp.c" version.res /Fe:stamp.exe
+    if ($LASTEXITCODE) { throw 'Version helper compilation failed' }
     cl.exe /nologo /MT /c /O2 /std:c11 /utf-8 /W4 /DSODIUM_STATIC "/I$sodiumDir\include" "$root\Pulse\vault.c" "$root\Pulse\state.c"
     if ($LASTEXITCODE) { throw 'Vault compilation failed' }
     if ($Smoke) {
@@ -103,11 +110,19 @@ try {
     blood build --release --opt 3 --lto thin -o Pulse.exe
     if ($LASTEXITCODE) { throw 'Blood build failed' }
     Copy-Item -LiteralPath .\Pulse.exe -Destination $out
+    & .\stamp.exe "$out\Pulse.exe"
+    if ($LASTEXITCODE) { throw 'Could not set Pulse version' }
+    $info = (Get-Item -LiteralPath "$out\Pulse.exe").VersionInfo
+    if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version) {
+        throw "Expected Pulse $version, got $($info.ProductVersion)"
+    }
 } finally {
     Pop-Location
 }
 
-Copy-Item -LiteralPath "$PSScriptRoot\README-sl.txt" -Destination $out
+$instructions = Get-Content -LiteralPath "$PSScriptRoot\README-sl.txt" -Raw
+"Pulse $version" + [Environment]::NewLine + $instructions |
+    Set-Content -LiteralPath "$out\README-sl.txt" -NoNewline -Encoding utf8
 Copy-Item -LiteralPath "$PSScriptRoot\AdAway-NOTICE.txt" -Destination "$out\licenses"
 Copy-Item -LiteralPath "$build\webview2\LICENSE.txt" -Destination "$out\licenses\WebView2-LICENSE.txt"
 Copy-Item -LiteralPath "$build\webview2\NOTICE.txt" -Destination "$out\licenses\WebView2-NOTICE.txt"

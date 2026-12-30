@@ -2,6 +2,8 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p lib
+version=$(python3 build_version.py lib/pulse-version.h)
+echo "Building Pulse $version"
 for cover in games/*.jpg; do
     name=$(basename "$cover" .jpg)
     case "$name" in *[!a-z0-9_]*|'') echo "Invalid game artwork name: $name" >&2; exit 1 ;; esac

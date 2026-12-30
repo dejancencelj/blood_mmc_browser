@@ -1,8 +1,10 @@
-# Pulse · Blood 0.0.28
+# Pulse
 
 Naš cilj je, da Pulse postane **najhitrejši brskalnik za vsakdanjo rabo**. Zato vanj vključujemo le funkcije, ki jih pri brskanju res potrebuješ.
 
 Različica za Windows x64 uporablja Blood, C++ in Microsoft Edge WebView2 ter ima vgrajen AdBlock. Za Linux glej [navodila za gradnjo in testiranje](Pulse/README.md#build-and-test).
+
+Na novem zavihku pod logotipom vidiš različico Pulse in ločeno različico prevajalnika Blood. Pulse uporablja obliko **YYMMDD+N**. Na primer, `261230+2` pomeni drugo gradnjo 30. decembra 2026.
 
 ## Namestitev in posodobitev v Windows
 
@@ -74,6 +76,7 @@ Trezor je v datoteki `Pulse-Vault.db` v mapi profila WebView2 oziroma v `$XDG_DA
 ### 1. Pripravi orodja
 
 - Namesti [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows) in [7-Zip x64](https://www.7-zip.org/). Za 7-Zip uporabi privzeto namestitveno mapo ali dodaj `7z.exe` na `PATH`.
+- Namesti Python 3.8 ali novejši in preveri, da deluje ukaz `python --version`.
 - V [Visual Studio Installerju](https://learn.microsoft.com/en-us/cpp/build/vscpp-step-0-installation) za Visual Studio ali Build Tools izberi **Desktop development with C++**. Preveri, da sta vključena prevajalnik MSVC za x64/x86 in Windows 10 ali 11 SDK.
 - Za kloniranje potrebuješ [Git za Windows](https://git-scm.com/download/win). Za prenos odvisnosti mora biti na voljo tudi `curl.exe`.
 - Za brskanje in preizkus `-Smoke` potrebuješ [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Če ga še nimaš, namesti različico **Evergreen x64**.
@@ -98,6 +101,10 @@ pwsh -NoProfile -File .\windows\build.ps1
 Ob prvi gradnji [skripta](windows/build.ps1) prenese približno 537 MB orodij in knjižnic. V mapo `build\` razširi [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), LLVM 19.1.7, libsodium 1.0.23 in WebView2 SDK. Pred razširitvijo preveri kontrolne vsote SHA-256. Vsako različico prevajalnika Blood shrani v svojo mapo, zato ob nadgradnji ni treba brisati prejšnje različice.
 
 Skripta samodejno izvede `blood check`, `blood lint` in `blood test`. Po uspešni gradnji izpiše poti in kontrolni vsoti za `Pulse.exe` in `Pulse-windows-x64.zip`.
+
+Ob začetku gradnje [skripta za številčenje](Pulse/build_version.py) rezervira naslednjo prosto številko za lokalni datum. Prva gradnja dneva dobi `+1`. Obe platformi v isti delovni kopiji delita števec v `Pulse/.builds/`. Tudi prekinjena gradnja obdrži številko. Različica se ob zagonu programa ne spremeni.
+
+Za javno izdajo pred gradnjo osveži lokalne oznake z `git fetch --tags`. Števec upošteva obstoječe oznake oblike `vYYMMDD+N`. Za oznako izdaje uporabi `v` in vrednost `ProductVersion` iz lastnosti zgrajenega programa. Ime paketa za posodobitve ostaja `Pulse-windows-x64.zip`.
 
 ### 4. Zaženi Pulse
 

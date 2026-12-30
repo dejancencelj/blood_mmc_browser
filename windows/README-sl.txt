@@ -1,4 +1,7 @@
-Pulse za Windows x64 · Blood 0.0.28
+Windows x64 · Blood 0.0.28
+
+Različica pod logotipom Pulse združuje datum gradnje in njeno zaporedno
+številko. Oznaka 261230+2 pomeni drugo gradnjo 30. decembra 2026.
 
 Razširi ZIP in zaženi Pulse.exe. Če program ob prvem odpiranju strani
 sporoči, da manjka Microsoft Edge WebView2 Runtime, namesti različico

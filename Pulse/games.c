@@ -75,7 +75,7 @@ GtkWidget *pulse_game_grid(GtkWidget *page) {
     gtk_container_set_border_width(GTK_CONTAINER(content), 14);
     gtk_container_add(GTK_CONTAINER(scroll), content);
     label(content, "logo", "∿  Pulse", 0.5);
-    label(content, "version", PULSE_VERSION, 0.5);
+    label(content, "version", PULSE_VERSION_LABEL, 0.5);
     GtkWidget *games = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_halign(games, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(content), games, FALSE, TRUE, 0);

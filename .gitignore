@@ -3,6 +3,7 @@
 /dist/
 /Pulse/pulse
 /Pulse/lib/
+/Pulse/.builds/
 /Pulse-windows-x64/
 /Pulse-windows-x64-AdBlock/
 /Pulse-*.zip

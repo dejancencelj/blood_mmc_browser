@@ -1,6 +1,8 @@
-# Pulse · Blood 0.0.28
+# Pulse
 
 Pulse is a native Linux x86-64 browser. Its Blood interface uses GTK 3 and WebKitGTK 4.1. Windows and Linux share a C password vault backed by libsodium and SQLite.
+
+The new tab page shows the Pulse build number and the Blood compiler version separately. Pulse uses **YYMMDD+N**, so `261230+2` is the second build of December 30, 2026.
 
 ## Run
 
@@ -90,8 +92,10 @@ The test container blocked bubblewrap user mapping. Only local test pages were u
 
 The [package manifest](package.blood) pins [Blood v0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). Put the directory containing `blood` on `PATH` and check that `blood --version` reports `0.0.28`. The release was built with Clang 19 and LLD.
 
-    sudo apt install clang lld binutils pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
+    sudo apt install python3 clang lld binutils pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsodium-dev libsqlite3-dev
     sh build.sh
+
+The build requires Python 3.8 or later. Each build reserves a number in `.builds/` using the local date, starting at 1 each day. Both platforms share these reservations within a checkout. Interrupted builds keep their numbers. Before a release, run `git fetch --tags` so [build_version.py](build_version.py) can also account for existing `vYYMMDD+N` tags. Test the counter with `python3 ../tests/test_build_version.py` in the repository or `python3 tests/test_build_version.py` in the extracted ZIP.
 
 The script compiles GTK controls with pkg-config, runs Blood check, lint and tests, then builds the release. For the local browser test install Python 3, xdotool, dbus-x11, xvfb and xauth. Run `dbus-run-session -- xvfb-run -a python3 ../tests/linux_smoke.py` from the source directory (use `tests/linux_smoke.py` in the ZIP). This uses a temporary profile and loopback server.
 

@@ -4,6 +4,10 @@ $root = Split-Path $PSScriptRoot -Parent
 $installer = Join-Path $root 'install.ps1'
 $archive = Join-Path $root 'Pulse-windows-x64.zip'
 $expected = (Get-FileHash -LiteralPath "$root\build\release\Pulse.exe").Hash
+$version = (Get-Item -LiteralPath "$root\build\release\Pulse.exe").VersionInfo.ProductVersion
+if ($version -notmatch '^(\d{2})(\d{2})(\d{2})\+([1-9]\d*)$') { throw 'Expected YYMMDD+N' }
+$numericVersion = [version]::new($Matches[1], $Matches[2], $Matches[3], $Matches[4])
+$tag = "v$version"
 $validDigest = 'sha256:' + (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
 $fixture = @{ digest = $validDigest; zip = $archive }
 $build = (Get-Item -LiteralPath "$root\build").FullName
@@ -16,11 +20,11 @@ function Invoke-RestMethod([string]$Uri, [switch]$UseBasicParsing) {
     if ($Uri -ne 'https://api.github.com/repos/dejancencelj/blood_mmc_browser/releases/latest') {
         throw "Unexpected API request $Uri"
     }
-    return @{ tag_name = 'v0.0.28-gpu'; assets = @(@{
+    return @{ tag_name = $tag; assets = @(@{
         name = 'Pulse-windows-x64.zip'
         state = 'uploaded'
         digest = $fixture.digest
-        browser_download_url = 'https://github.com/dejancencelj/blood_mmc_browser/releases/download/v0.0.28-gpu/Pulse-windows-x64.zip'
+        browser_download_url = "https://github.com/dejancencelj/blood_mmc_browser/releases/download/$([uri]::EscapeDataString($tag))/Pulse-windows-x64.zip"
     }) }
 }
 
@@ -42,6 +46,15 @@ try {
     $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Pulse Browser.lnk'
     & $installer
     if ((Get-FileHash -LiteralPath $app).Hash -ne $expected) { throw 'Incorrect installed executable' }
+    if ((Get-Content -LiteralPath "$target\.pulse-release") -cne $tag) { throw 'Incorrect installed tag' }
+    $info = (Get-Item -LiteralPath $app).VersionInfo
+    if ($info.FileVersion -cne $version -or $info.ProductVersion -cne $version -or
+        $info.FileVersionRaw -ne $numericVersion -or $info.ProductVersionRaw -ne $numericVersion) {
+        throw 'Incorrect daily build metadata'
+    }
+    if ((Get-Content -LiteralPath "$target\README-sl.txt" -TotalCount 1) -cne "Pulse $version") {
+        throw 'Incorrect version in ZIP instructions'
+    }
     if (!(Test-Path -LiteralPath "$target\licenses\Blood-LICENSE.txt")) { throw 'Missing license' }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     if ($shortcut.TargetPath -ne $app) { throw 'Missing or incorrect Start menu shortcut' }

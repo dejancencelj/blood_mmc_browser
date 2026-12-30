@@ -490,7 +490,7 @@ void Browser::paint(HDC dest) {
                 Point points[] = {{x,y+3},{x+12,y+3},{x+20,y-16},{x+32,y+18},{x+40,y+3},{x+50,y+3}};
                 g.DrawLines(&pulse, points, 6);
                 text(L"Pulse", accent, x+58, y-29, 130, 54, 42, false, true);
-                text(wide(PULSE_VERSION), muted, center-100, y+25, 200, 21, 13);
+                text(wide(PULSE_VERSION_LABEL), muted, center-120, y+25, 240, 21, 13);
             }
             text(L"Games", ink, grid.left, grid.top-32, 88, 24, 15, false, true);
             if (!active->error.empty() || privateMode)

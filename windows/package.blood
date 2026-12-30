@@ -1,6 +1,5 @@
 Package {
     name: "pulse"
-    version: "0.0.28"
     toolchain: "0.0.28"
     windows: Windows { icon: "Pulse.ico", product: "Pulse", description: "Pulse Browser" }
     entry: "pulse.main"
